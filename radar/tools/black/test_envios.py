@@ -101,6 +101,23 @@ class Dono(unittest.TestCase):
         self.assertEqual((cad[0]["loja"], cad[0]["url"]), ("Loja Nova", "https://lojanova.com.br/feed.xml"))
         self.assertEqual(reg["pendentes"], [])
 
+    def test_pareamento_so_com_o_codigo_em_conversa_privada(self):
+        import hashlib
+        antigo, envios.PAREAMENTO = envios.PAREAMENTO, hashlib.sha256(b"codigo-certo").hexdigest()
+        try:
+            msg = lambda tipo, txt, cid: {"message": {"chat": {"type": tipo, "id": cid}, "text": txt}}  # noqa: E731
+            self.assertIsNone(envios.parear(None, [msg("private", "oi", 1), msg("group", "codigo-certo", 2), {"edited_message": {}}]))
+            self.assertEqual(envios.parear(None, [msg("private", "errado", 1), msg("private", " Codigo-Certo ", 3)]), 3)
+        finally:
+            envios.PAREAMENTO = antigo
+
+    def test_reaviso(self):
+        reg = {"pendentes": []}
+        envios.pedir_confirmacao(reg, {"loja": "X Y", "feed": "https://lojanova.com.br/feed.xml"}, "m", lambda t: False)
+        self.assertFalse(reg["pendentes"][0]["avisado"])
+        self.assertTrue(envios.reavisar(reg, lambda t: True))
+        self.assertTrue(reg["pendentes"][0]["avisado"])
+
     def test_recusa(self):
         reg, cad = {"envios": []}, []
         envios.pedir_confirmacao(reg, {"loja": "X Y", "feed": "https://lojanova.com.br/feed.xml"}, "m", lambda t: True)

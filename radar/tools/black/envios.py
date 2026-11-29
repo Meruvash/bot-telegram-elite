@@ -282,17 +282,58 @@ def _limpar_taxa(s3):
         s3.delete_objects(Bucket=BUCKET, Delete={"Objects": velhos})
 
 
-def avisar_dono(texto):
-    """Aviso no Telegram privado do dono (o mesmo chat dos avisos da agenda). Falha de aviso não para nada."""
-    token = os.environ.get("TELEGRAM_BOT_TOKEN")
+CHAT_DONO = DADOS / "dono_chat.json"
+# Pareamento do chat do dono sem mexer nas variáveis do servidor: o dono manda ao bot, em conversa privada, o código
+# de uso único que recebeu do Claude. Aqui fica só o resumo (SHA-256) do código; quem não tem o código não pareia.
+PAREAMENTO = "e22e701b090a953050f2e7c61b35a7b5552f8a438a6fbec6d4b7c6822a2f573e"
+
+
+def parear(tg, atualizacoes=None):
+    """Procura nas mensagens privadas recebidas pelo bot o código de pareamento; devolve o chat do dono ou None."""
+    import hashlib
+    if atualizacoes is None:
+        r = tg.chamar("getUpdates", {"timeout": 0, "allowed_updates": ["message"]})
+        atualizacoes = r.get("result") or [] if r.get("ok") else []
+    for u in atualizacoes:
+        m = u.get("message") or {}
+        chat = m.get("chat") or {}
+        if chat.get("type") == "private" and hashlib.sha256((m.get("text") or "").strip().lower().encode()).hexdigest() == PAREAMENTO:
+            return chat.get("id")
+    return None
+
+
+def chat_dono(tg):
+    """Chat privado do dono: variável do servidor, pareamento já feito ou pareamento agora."""
     chat = os.environ.get("TELEGRAM_CHAT_AVISOS") or os.environ.get("TELEGRAM_CHAT_WHATSAPP")
-    if not token or not chat:
-        print("aviso: sem Telegram do dono configurado; o pedido fica só em envios.json")
+    if chat:
+        return chat
+    salvo = _ler(CHAT_DONO, {}).get("chat")
+    if salvo:
+        return str(salvo)
+    novo = parear(tg)
+    if novo:
+        _gravar(CHAT_DONO, {"chat": novo, "desde": _agora().isoformat(timespec="minutes")})
+        tg.texto(str(novo), "✅ Ofertas Elite: este chat agora recebe os pedidos de lojas para liberar ou recusar.")
+        print("ok pareamento: chat do dono gravado")
+        return str(novo)
+    return None
+
+
+def avisar_dono(texto):
+    """Aviso no Telegram privado do dono. Falha de aviso não para nada."""
+    token = os.environ.get("TELEGRAM_BOT_TOKEN")
+    if not token:
+        print("aviso: sem TELEGRAM_BOT_TOKEN; o pedido fica só em envios.json")
         return False
     try:
         sys.path.insert(0, str(ROOT.parent / "telegram"))
         import bot
-        return bool(bot.Telegram(token).texto(bot.canal(chat), texto).get("ok"))
+        tg = bot.Telegram(token)
+        chat = chat_dono(tg)
+        if not chat:
+            print("aviso: chat do dono ainda não pareado; o pedido fica guardado e o aviso sai quando parear")
+            return False
+        return bool(tg.texto(bot.canal(chat), texto).get("ok"))
     except Exception as ex:  # noqa: BLE001
         print("aviso: não consegui avisar o dono no Telegram:", type(ex).__name__)
         return False
@@ -306,10 +347,24 @@ def pedir_confirmacao(reg, d, motivo, avisar=avisar_dono):
     p = {"codigo": secrets.token_hex(16), "loja": _texto(d.get("loja"), 60), "feed": feed, "contato": _texto(d.get("contato"), 120),
          "motivo": motivo, "quando": _agora().isoformat(timespec="minutes")}
     reg["pendentes"].append(p)
-    p["avisado"] = avisar(
-        f"🏬 Ofertas Elite: a loja {p['loja']} ({dom(feed)}) pediu para entrar no radar pelo feed de produtos.\n"
-        f"{motivo}.\nContato deixado: {p['contato'] or 'nenhum'}\n\n"
-        f"Liberar ou recusar: {SITE}/black/enviar?pedido={p['codigo']}")
+    p["avisado"] = bool(avisar(_texto_pedido(p)))
+
+
+def _texto_pedido(p):
+    return (f"🏬 Ofertas Elite: a loja {p['loja']} ({dom(p['feed'])}) pediu para entrar no radar pelo feed de produtos.\n"
+            f"{p['motivo']}.\nContato deixado: {p['contato'] or 'nenhum'}\n\n"
+            f"Liberar ou recusar: {SITE}/black/enviar?pedido={p['codigo']}")
+
+
+def reavisar(reg, avisar=avisar_dono):
+    """Pedidos cujo aviso ainda não saiu (chat do dono não pareado, Telegram fora): tenta de novo a cada ciclo."""
+    mudou = False
+    for p in reg.get("pendentes", []):
+        if not p.get("avisado"):
+            if not avisar(_texto_pedido(p)):
+                break
+            p["avisado"] = mudou = True
+    return mudou
 
 
 def decidir(reg, cad, decisoes, avisar=avisar_dono):
@@ -381,6 +436,7 @@ def processar(radar):
         antes = json.dumps(reg.get("pendentes", []), sort_keys=True)
         if decidir(reg, cad, _decisoes(s3)):
             _gravar(feeds.CADASTRO, cad)
+        reavisar(reg)
         if json.dumps(reg.get("pendentes", []), sort_keys=True) != antes:
             novos += 1  # força gravar o registro
     ofertas = conferir_dicas(ativas, hist, radar.SUSPEITO, radar.aparada)
