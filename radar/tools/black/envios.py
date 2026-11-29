@@ -120,6 +120,12 @@ def conhecidas(hoje_d, fora=None):
     return doms
 
 
+def em_pausa(host):
+    """A loja bloqueou o robô? Vale o descanso gravado (em qualquer modo de leitura) e o bloqueio visto nesta rodada."""
+    ate = (lojas._estado.get("lojas", {}).get(host) or {}).get("descanso_ate")
+    return bool(ate and ate > _agora().isoformat()) or host in lojas._bloqueadas
+
+
 def _texto(v, n):
     return re.sub(r"\s+", " ", re.sub(r"[<>\x00-\x1f]", " ", str(v or ""))).strip()[:n]
 
@@ -134,10 +140,13 @@ def avaliar_loja(d, doms, cad, baixar=None, resolver=_publico):
         return "já cadastrado", None
     if lojas.NUNCA.search(dom(url)) or NAO_LOJA.search(dom(url)):
         return "recusado: endereço que o robô não lê", None
-    if lojas.em_descanso(urlparse(url).netloc.lower()) or urlparse(url).netloc.lower() in lojas.bloqueadas():
+    host = urlparse(url).netloc.lower()
+    if em_pausa(host):
         return "aguardando: a loja está em pausa porque bloqueou o robô; o dono confirma o pedido com a loja", None
     xml = baixar(url)
     if not xml:
+        if em_pausa(host) or dom(url) in doms:  # loja do radar que não deixou ler: pode ser bloqueio; quem decide é o dono
+            return "aguardando: o robô não conseguiu ler o feed desta loja (pode ser bloqueio); o dono confirma o pedido com a loja", None
         return "recusado: o robô não conseguiu ler o arquivo (robots.txt, bloqueio ou erro)", None
     itens = feeds.itens_do_xml(xml)
     if not itens:

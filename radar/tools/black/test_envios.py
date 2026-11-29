@@ -44,10 +44,20 @@ class Loja(unittest.TestCase):
         self.assertIsNone(entra)
 
     def test_arquivo_que_nao_e_feed(self):
-        for corpo in ("<html><body>oi</body></html>", '<!DOCTYPE x [<!ENTITY a "b">]><rss><channel><item/></channel></rss>', "", None):
+        for corpo in ("<html><body>oi</body></html>", '<!DOCTYPE x [<!ENTITY a "b">]><rss><channel><item/></channel></rss>'):
             res, entra = envios.avaliar_loja({"loja": "Loja Boa", "feed": "https://lojaboa.com.br/feed.xml"}, DOMS, [], lambda u, c=corpo: c, SIM)
             self.assertTrue(res.startswith("recusado"), res)
             self.assertIsNone(entra)
+
+    def test_loja_do_radar_que_nao_deixa_ler_espera_o_dono(self):
+        res, entra = envios.avaliar_loja({"loja": "Loja Boa", "feed": "https://www.lojaboa.com.br/feed.xml"}, DOMS, [], lambda u: None, SIM)
+        self.assertTrue(res.startswith("aguardando"), res)
+        envios.lojas._bloqueadas.add("www.outra.com.br")
+        try:
+            res, _ = envios.avaliar_loja({"loja": "Outra", "feed": "https://www.outra.com.br/feed.xml"}, DOMS, [], lambda u: FEED, SIM)
+        finally:
+            envios.lojas._bloqueadas.discard("www.outra.com.br")
+        self.assertTrue(res.startswith("aguardando"), res)
 
     def test_repetido(self):
         cad = [{"loja": "Loja Boa", "url": "https://lojaboa.com.br/feed.xml"}]
