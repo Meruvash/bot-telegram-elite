@@ -664,7 +664,7 @@ def calcular():
             base = {"slug": s, "nome": h["nome"], "tipo": h["tipo"], "editora": h.get("editora"), "bgg": h.get("bgg"),
                     "imagem": h.get("imagem"), "loja": o["loja"], "url": url, "por": por, "de": o["de"],
                     "ref": ref, "desc": desc, "menor": menor, "recorde": por <= menor_antes, "dias": dias,
-                    "fonte_preco": api["fonte"] if api else ("página da loja" if la else ("feed da loja" if o.get("fonte") == "feed da loja" else "Compara Jogos")),
+                    "fonte_preco": api["fonte"] if api else ("página da loja" if la or o.get("indicada") else ("feed da loja" if o.get("fonte") == "feed da loja" else "Compara Jogos")),
                     "vendedor": api.get("vendedor") if api else None,
                     "verificado": (api or la or {}).get("hora") or o.get("atualizado") or of["verificado"], "editora_br": h.get("editora_br")}
             if preco_velho(base["verificado"]):
@@ -792,6 +792,11 @@ def main(robo=None, acao=None):
             apis.enriquecer(ofertas, so=alvo)
             feeds.juntar(ler(HIST, {}), ofertas)
             mesclar(HOJE, {s: ofertas[s] for s in ofertas if s in alvo or any(o.get("fonte") == "feed da loja" for o in ofertas[s]["ofertas"])})
+        try:  # feed de loja e promoção indicada pelo formulário do site (tools/black/envios.py)
+            import envios
+            envios.processar(sys.modules[__name__])
+        except Exception as ex:  # noqa: BLE001  nada que venha do formulário pode parar o ciclo
+            print("aviso: envios do site pulados:", ex)
         conferir_lojas()
         import promobit
         if robo == "educado":
@@ -809,6 +814,7 @@ def main(robo=None, acao=None):
         r = calcular()
     pagina_black.build(*r)
     pagina_black.robo()
+    pagina_black.lojista()
     if a.acao != "pagina":
         import alertas  # alerta no celular de quem assinou o canal, para cada jogo que entrou no radar
         with _TravaDados():

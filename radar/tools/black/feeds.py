@@ -48,11 +48,25 @@ def _baixar(loja, url):
     xml = lojas.pagina(url)
     if not xml:
         return json.loads(arq.read_text(encoding="utf-8"))["itens"] if arq.exists() else []
-    itens = []
+    itens = itens_do_xml(xml)
+    if itens is None:
+        return []
+    CACHE.mkdir(parents=True, exist_ok=True)
+    arq.write_text(json.dumps({"loja": loja, "hora": dt.datetime.now(dt.timezone.utc).isoformat(timespec="minutes"), "itens": itens},
+                              ensure_ascii=False) + "\n", encoding="utf-8")
+    return itens
+
+
+def itens_do_xml(xml):
+    """Produtos de um feed no formato Google Shopping; None se o arquivo não é um XML de feed.
+    Arquivo com DOCTYPE ou ENTITY é recusado: feed de loja não usa e é o caminho dos ataques de XML."""
+    if re.search(r"<!\s*(DOCTYPE|ENTITY)", xml[:20000], re.I):
+        return None
     try:
         raiz = ET.fromstring(xml.encode("utf-8"))
     except ET.ParseError:
-        return []
+        return None
+    itens = []
     for it in raiz.iter("item"):
         g = lambda k: (it.findtext(G + k) or it.findtext(k) or "").strip()  # noqa: E731
         if g("condition") and g("condition") != "new":
@@ -60,9 +74,6 @@ def _baixar(loja, url):
         preco, promo = _num(g("price")), _num(g("sale_price"))
         itens.append({"titulo": g("title"), "url": g("link"), "de": preco, "por": promo or preco,
                       "estoque": g("availability") in ("in stock", "in_stock", "preorder", "") , "gtin": g("gtin")})
-    CACHE.mkdir(parents=True, exist_ok=True)
-    arq.write_text(json.dumps({"loja": loja, "hora": dt.datetime.now(dt.timezone.utc).isoformat(timespec="minutes"), "itens": itens},
-                              ensure_ascii=False) + "\n", encoding="utf-8")
     return itens
 
 

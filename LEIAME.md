@@ -79,6 +79,12 @@ uma). Jogo com 20% ou mais entre o preço "de" e o "por" entra no feed com o sel
 é desconto real conferido no histórico. O preço de cada dia fica em `conteudo/black/varejo.json`, para o desconto real
 poder ser calculado quando houver histórico.
 
+**Envios do site** (29/11/2026, `radar/tools/black/envios.py`): a página tem o formulário "Mandar promoção" e a página
+`/black/lojista/` (feed de produtos da loja). O site grava cada envio no bucket, em `envios/fila/`; o robô lê a fila a cada ciclo.
+Promoção indicada só vale de loja que o radar já acompanha: o robô abre a página, lê preço e estoque e publica o preço que ele leu
+(vale 72 horas, relida no máximo a cada 3 horas). Feed de loja conhecida entra sozinho em `feeds.json`; loja desconhecida ou em
+pausa por bloqueio fica como "aguardando" em `conteudo/black/envios.json` (só no servidor, com o contato) para o dono confirmar.
+
 **Cuidado com deploy:** cada envio ao repositório faz o Railway reiniciar o serviço, o que interrompe o robô que
 estiver rodando (o educado leva até 4 h). Os dados não se perdem (há cópia antes de cada rodada), mas a leitura
 daquela rodada sim. Prefira enviar mudanças longe dos minutos :05 e :35.

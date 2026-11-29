@@ -969,7 +969,7 @@ def build(radar_itens, armadilhas, quase=(), outras=()):
    <li><b>{n_cupons}</b><span>cupom{"s" if n_cupons != 1 else ""} anunciado{"s" if n_cupons != 1 else ""} pelas lojas</span></li>
   </ul>
   <p class="bk-atual">Atualizado em {agora_.strftime("%d/%m/%Y às %Hh%M")} (horário de Brasília). O radar lê os preços de novo a cada 30 minutos.</p>
-  <nav class="bk-pulo" aria-label="Atalhos"><a class="pri" href="#feed">Rolar o feed de ofertas</a><a class="sec" href="#melhores">Novidades</a><a class="sec" href="#alertas">🔔 Alertas no celular</a><button type="button" class="inst" hidden>📲 Tela de Início</button><a class="sec" href="#todas">Bem avaliados ({len(melhor)})</a>{f'<a class="sec" href="#outras">Outras promoções ({n_outras})</a>' if n_outras else ""}{f'<a class="sec" href="#quase">Quase lá ({len(g_quase)})</a>' if quase else ""}{'<a class="sec" href="#cupons">Cupons</a>' if cps_html else ""}{'<a class="sec" href="#comunidade">Achados da comunidade</a>' if pb_html else ""}{'<a class="sec" href="#sem-foto">Achados sem foto</a>' if sem_foto_html else ""}</nav>
+  <nav class="bk-pulo" aria-label="Atalhos"><a class="pri" href="#feed">Rolar o feed de ofertas</a><a class="sec" href="#melhores">Novidades</a><a class="sec" href="#alertas">🔔 Alertas no celular</a><a class="sec" href="#indicar">📣 Indicar promoção</a><button type="button" class="inst" hidden>📲 Tela de Início</button><a class="sec" href="#todas">Bem avaliados ({len(melhor)})</a>{f'<a class="sec" href="#outras">Outras promoções ({n_outras})</a>' if n_outras else ""}{f'<a class="sec" href="#quase">Quase lá ({len(g_quase)})</a>' if quase else ""}{'<a class="sec" href="#cupons">Cupons</a>' if cps_html else ""}{'<a class="sec" href="#comunidade">Achados da comunidade</a>' if pb_html else ""}{'<a class="sec" href="#sem-foto">Achados sem foto</a>' if sem_foto_html else ""}</nav>
  </header>
  <section id="feed" aria-labelledby="h-feed" class="fd">
   <h2 id="h-feed">Feed de ofertas</h2>
@@ -1064,6 +1064,18 @@ def build(radar_itens, armadilhas, quase=(), outras=()):
   <p class="sub">Jogos que ainda não chegaram aos 20% do Ofertas Elite, mas já estão abaixo da média real do período. Mesmo cálculo e mesma conferência na loja. Se o preço cair mais, o jogo sobe para a lista principal.</p>
   {f'<ul class="ofertas quase">{quase_html}</ul>' if quase_html else '<p class="vazio">Nenhum jogo nessa faixa nesta leitura.</p>'}
  </section>
+ <section id="indicar" aria-labelledby="h-ind" class="bk-alerta">
+  <h2 id="h-ind">📣 Viu uma promoção? Manda pra gente</h2>
+  <p class="sub">Cole o link da página do jogo na loja. O robô abre a página, confere o preço e o estoque e, se for desconto de verdade, a oferta entra no radar para todo mundo. Vale link de loja de jogos de tabuleiro; marketplace e link encurtado ficam de fora.</p>
+  <form class="env-f" data-tipo="dica" data-ok="Recebido! O robô confere o preço na loja e, se for desconto de verdade, a oferta entra no radar." novalidate>
+   <label for="env-url">Link do jogo na loja</label>
+   <input id="env-url" name="url" type="url" inputmode="url" required maxlength="400" placeholder="https://loja.com.br/nome-do-jogo" autocomplete="off">
+   <input class="env-isca" name="isca" type="text" tabindex="-1" autocomplete="off" aria-hidden="true">
+   <button type="submit">Mandar promoção</button>
+   <p class="env-msg" role="status" aria-live="polite"></p>
+  </form>
+  <p class="al-dica">Tem uma loja de jogos? <a href="lojista/">Coloque a sua loja no Ofertas Elite</a>, de graça.</p>
+ </section>
  <section id="cupons" aria-labelledby="h-cupons">
   <h2 id="h-cupons">Cupons anunciados pelas lojas</h2>
   <p class="sub">Códigos que as lojas do radar publicam na própria página e cupons das grandes lojas (Amazon, Mercado Livre, Magalu, Americanas, Casas Bahia) publicados no Promobit, com a hora em que o robô viu cada um. Cupom que some da página sai daqui em até 36 horas. Toque no código para copiar.</p>
@@ -1112,7 +1124,8 @@ def build(radar_itens, armadilhas, quase=(), outras=()):
  </details>
 </main>
 {rodape(pre)}
-{JS}"""
+{JS}
+{JS_ENVIO}"""
     ld = seo.script({"@type": "CollectionPage", "@id": url, "url": url, "name": titulo, "inLanguage": "pt-BR",
                      "dateModified": agora_.isoformat(timespec="minutes")},
                     seo.trilha(("Início", f"{SITE}/"), ("Ofertas Elite", url)))
@@ -1135,6 +1148,40 @@ def build(radar_itens, armadilhas, quase=(), outras=()):
                                                       head_extra="\n" + CSS, jsonld=ld), encoding="utf-8")
     print(f"ok black/index.html: {total} jogos com desconto real ({len(melhor)} bem avaliados, {n_outras} em outras promoções), {len(armadilhas)} armadilhas")
 
+
+# Formulários do Ofertas Elite: promoção indicada por leitor e feed de loja. Enviam para /black/enviar (função do site,
+# que grava no bucket); o robô confere tudo antes de publicar (tools/black/envios.py).
+JS_ENVIO = r"""<style>
+.env-f{display:grid;gap:10px;max-width:560px;margin:12px 0 0}
+.env-f label{font-weight:800;font-size:.92rem}
+.env-f input[type=url],.env-f input[type=text]{width:100%;box-sizing:border-box;min-height:48px;padding:10px 14px;border-radius:12px;border:1px solid #4a4f58;background:#0c0e12;color:#fff;font:inherit;font-size:1rem}
+.env-f input:focus-visible,.env-f button:focus-visible{outline:3px solid #e3b23c;outline-offset:2px}
+.env-f button{min-height:52px;padding:12px 18px;border-radius:14px;border:0;background:#e3b23c;color:#111;font:inherit;font-weight:900;font-size:1.02rem;cursor:pointer}
+.env-f button[disabled]{opacity:.6;cursor:wait}
+.env-f .env-isca{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
+.env-msg{margin:4px 0 0;font-weight:700;min-height:1.4em}.env-msg.ok{color:#3ddc84}.env-msg.erro{color:#ff8094}
+.env-claro input[type=url],.env-claro input[type=text]{background:#fff;color:#111;border-color:#b9bec8}.env-claro .env-msg.ok{color:#157a43}.env-claro .env-msg.erro{color:#a3122a}
+</style>
+<script>
+(function(){
+  document.querySelectorAll('form.env-f').forEach(function(f){
+    f.addEventListener('submit',function(ev){
+      ev.preventDefault();
+      var msg=f.querySelector('.env-msg'),bt=f.querySelector('button'),d={tipo:f.dataset.tipo};
+      f.querySelectorAll('input[name]').forEach(function(i){d[i.name]=i.value.trim();});
+      msg.className='env-msg';msg.textContent='Enviando...';bt.disabled=true;
+      fetch('/black/enviar',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(d)})
+        .then(function(r){return r.json().catch(function(){return {};}).then(function(j){return {ok:r.ok,j:j};});})
+        .then(function(x){
+          if(x.ok){msg.className='env-msg ok';msg.textContent=f.dataset.ok;f.reset();}
+          else{msg.className='env-msg erro';msg.textContent=x.j.erro||'Não deu certo agora. Tente de novo em alguns minutos.';}
+        })
+        .catch(function(){msg.className='env-msg erro';msg.textContent='Sem conexão. Tente de novo.';})
+        .then(function(){bt.disabled=false;});
+    });
+  });
+})();
+</script>"""
 
 
 def robo():
@@ -1168,8 +1215,8 @@ def robo():
   <pre style="background:#fff;border:1px solid var(--paper-line);border-radius:8px;padding:12px;overflow-x:auto">User-agent: EliteBoardgamers
 Disallow: /</pre>
   <p class="criterio">Prefere que a gente leia um arquivo só, uma vez por dia, em vez das páginas? Mande o link do seu feed de produtos
-  (o mesmo do Google Shopping) pelo Instagram <a class="mais-g" href="https://www.instagram.com/eliteboardgamers/">@eliteboardgamers</a>
-  ou responda ao nosso e-mail. Com o feed, todos os seus jogos entram no radar e a sua loja recebe menos visitas do robô.</p>
+  (o mesmo do Google Shopping) pelo <a class="mais-g" href="../lojista/">formulário para lojistas</a>.
+  Com o feed, todos os seus jogos entram no radar e a sua loja recebe menos visitas do robô.</p>
  </section>
 </div></main>
 {rodape(pre)}"""
@@ -1179,3 +1226,47 @@ Disallow: /</pre>
     (ROOT / "black" / "robo").mkdir(parents=True, exist_ok=True)
     (ROOT / "black" / "robo" / "index.html").write_text(pagina(titulo, descr, url, f"{SITE}/img/og/capa-premios.jpg", pre, corpo,
                                                                head_extra="\n" + CSS, jsonld=ld), encoding="utf-8")
+
+
+def lojista():
+    """Página /black/lojista/: a loja manda o link do feed de produtos e entra no radar sem visita do robô."""
+    pre = "../../"
+    url = f"{SITE}/black/lojista/"
+    titulo = "Sou lojista: coloque a sua loja no Ofertas Elite"
+    corpo = f"""{cabecalho(pre, "Ofertas Elite", sub=True)}
+<main id="conteudo" class="in"><div class="nota guia bk">
+ {trilha(("Início", pre), ("Ofertas Elite", f"{pre}black/"), ("Sou lojista", ""))}
+ <article class="bloco">
+  <h1>Coloque a sua loja no Ofertas Elite</h1>
+  <p class="lide">O <a class="mais-g" href="{pre}black/">Ofertas Elite</a> mostra as promoções de jogos de tabuleiro com link direto
+  para a página do produto na loja. É de graça, não tem comissão e não tem cadastro: basta o link do feed de produtos da sua loja.</p>
+ </article>
+ <section class="bloco"><h2>Como funciona</h2><ul class="lista" style="display:grid;gap:10px;padding-left:20px;list-style:disc">
+  <li>O feed de produtos é o arquivo que a sua plataforma gera para o Google Shopping, com nome, preço, estoque e link de cada produto. As plataformas de loja virtual mais usadas geram esse arquivo sozinhas: procure por "Google Shopping", "feed de produtos" ou "XML" no painel da sua loja.</li>
+  <li>O robô lê esse arquivo no máximo duas vezes por dia. As páginas da sua loja não recebem visita do robô por causa do feed.</li>
+  <li>Os jogos da sua loja que estiverem com desconto real sobre o histórico de preços aparecem no radar, com o nome da loja e o link direto para o produto.</li>
+  <li>O robô confere o arquivo antes de aceitar. Se a sua loja ainda não é acompanhada pelo radar, a gente confirma o pedido com você antes de publicar.</li>
+ </ul></section>
+ <section class="bloco env-claro"><h2>Enviar o feed</h2>
+  <form class="env-f" data-tipo="loja" data-ok="Recebido! O robô vai conferir o arquivo. Se estiver tudo certo, a loja entra no radar nas próximas horas." novalidate>
+   <label for="lj-nome">Nome da loja</label>
+   <input id="lj-nome" name="loja" type="text" required minlength="2" maxlength="60" autocomplete="organization">
+   <label for="lj-feed">Link do feed de produtos (começa com https://)</label>
+   <input id="lj-feed" name="feed" type="url" inputmode="url" required maxlength="400" placeholder="https://sualoja.com.br/feed.xml" autocomplete="off">
+   <label for="lj-contato">Contato para a gente falar com você (opcional: e-mail ou Instagram)</label>
+   <input id="lj-contato" name="contato" type="text" maxlength="120" autocomplete="email">
+   <input class="env-isca" name="isca" type="text" tabindex="-1" autocomplete="off" aria-hidden="true">
+   <button type="submit">Enviar o feed da loja</button>
+   <p class="env-msg" role="status" aria-live="polite"></p>
+  </form>
+  <p class="criterio">O contato não é publicado: serve só para a gente responder. Para sair do radar a qualquer momento, veja a página do <a class="mais-g" href="../robo/">robô do Ofertas Elite</a>.</p>
+ </section>
+</div></main>
+{rodape(pre)}
+{JS_ENVIO}"""
+    ld = seo.script({"@type": "WebPage", "@id": url, "url": url, "name": titulo, "inLanguage": "pt-BR"},
+                    seo.trilha(("Início", f"{SITE}/"), ("Ofertas Elite", f"{SITE}/black/"), ("Sou lojista", url)))
+    descr = "Loja de jogos de tabuleiro: mande o link do feed de produtos e apareça no Ofertas Elite, de graça, sem visita do robô às suas páginas."
+    (ROOT / "black" / "lojista").mkdir(parents=True, exist_ok=True)
+    (ROOT / "black" / "lojista" / "index.html").write_text(pagina(titulo, descr, url, f"{SITE}/img/og/capa-premios.jpg", pre, corpo,
+                                                                  head_extra="\n" + CSS, jsonld=ld), encoding="utf-8")
