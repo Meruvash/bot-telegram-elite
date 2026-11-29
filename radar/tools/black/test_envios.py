@@ -76,5 +76,27 @@ class Dica(unittest.TestCase):
         self.assertIsNone(envios.casar("Outro Jogo Qualquer", nomes))
 
 
+class Dono(unittest.TestCase):
+    def test_pedido_e_decisao(self):
+        reg, cad, msgs = {"envios": []}, [], []
+        envios.pedir_confirmacao(reg, {"loja": "Loja Nova", "feed": "https://lojanova.com.br/feed.xml", "contato": "a@b.c"}, "loja nova", msgs.append)
+        envios.pedir_confirmacao(reg, {"loja": "Loja Nova", "feed": "https://lojanova.com.br/feed.xml"}, "loja nova", msgs.append)
+        self.assertEqual(len(reg["pendentes"]), 1)
+        cod = reg["pendentes"][0]["codigo"]
+        self.assertRegex(cod, r"^[0-9a-f]{32}$")
+        self.assertIn(f"/black/enviar?pedido={cod}", msgs[0])
+        self.assertEqual(envios.decidir(reg, cad, {"0" * 32: "aprovar", cod: "qualquer"}, msgs.append), 0)
+        self.assertEqual(len(reg["pendentes"]), 1)
+        self.assertEqual(envios.decidir(reg, cad, {cod: "aprovar"}, msgs.append), 1)
+        self.assertEqual((cad[0]["loja"], cad[0]["url"]), ("Loja Nova", "https://lojanova.com.br/feed.xml"))
+        self.assertEqual(reg["pendentes"], [])
+
+    def test_recusa(self):
+        reg, cad = {"envios": []}, []
+        envios.pedir_confirmacao(reg, {"loja": "X Y", "feed": "https://lojanova.com.br/feed.xml"}, "m", lambda t: True)
+        self.assertEqual(envios.decidir(reg, cad, {reg["pendentes"][0]["codigo"]: "recusar"}, lambda t: True), 0)
+        self.assertEqual((cad, reg["pendentes"]), ([], []))
+
+
 if __name__ == "__main__":
     unittest.main()

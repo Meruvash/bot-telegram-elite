@@ -11,6 +11,10 @@ Promoção indicada: só vale link de loja que o radar já acompanha (marketplac
   abre a página, lê o preço e o estoque e casa o título com um jogo da base. O preço publicado é o que o robô leu,
   nunca o que a pessoa digitou. A indicação vale 72 horas e é relida no máximo a cada 3 horas.
 
+Loja "aguardando": o robô manda um aviso no Telegram privado do dono com um link de confirmação (código sorteado,
+  que só ele recebe). O dono abre o link e toca em Liberar ou Recusar; o site grava a decisão no bucket
+  (envios/decisoes/) e o robô, no ciclo seguinte, põe o feed em feeds.json ou descarta o pedido.
+
 Nada do que a pessoa escreveu vai ao ar: contato fica só em envios.json, no disco do servidor.
 """
 import collections
@@ -19,6 +23,7 @@ import ipaddress
 import json
 import os
 import re
+import secrets
 import socket
 import sys
 from pathlib import Path
@@ -34,7 +39,9 @@ DADOS = ROOT / "conteudo" / "black"
 REGISTRO = DADOS / "envios.json"   # o que chegou e o que foi decidido (só no servidor)
 DICAS = DADOS / "dicas.json"       # promoções indicadas ainda válidas
 BUCKET = os.environ.get("R2_BUCKET", "elite-radar")
-FILA, TAXA = "envios/fila/", "envios/taxa/"
+FILA, TAXA, DECISOES = "envios/fila/", "envios/taxa/", "envios/decisoes/"
+SITE = "https://eliteboardgamers.com.br"
+PENDENTE_DIAS = 30
 POR_RODADA = 40
 VALE_H, RELER_H = 72, 3
 MAX_DICAS, MAX_POR_LOJA = 30, 5
@@ -266,6 +273,72 @@ def _limpar_taxa(s3):
         s3.delete_objects(Bucket=BUCKET, Delete={"Objects": velhos})
 
 
+def avisar_dono(texto):
+    """Aviso no Telegram privado do dono (o mesmo chat dos avisos da agenda). Falha de aviso não para nada."""
+    token = os.environ.get("TELEGRAM_BOT_TOKEN")
+    chat = os.environ.get("TELEGRAM_CHAT_AVISOS") or os.environ.get("TELEGRAM_CHAT_WHATSAPP")
+    if not token or not chat:
+        print("aviso: sem Telegram do dono configurado; o pedido fica só em envios.json")
+        return False
+    try:
+        sys.path.insert(0, str(ROOT.parent / "telegram"))
+        import bot
+        return bool(bot.Telegram(token).texto(bot.canal(chat), texto).get("ok"))
+    except Exception as ex:  # noqa: BLE001
+        print("aviso: não consegui avisar o dono no Telegram:", type(ex).__name__)
+        return False
+
+
+def pedir_confirmacao(reg, d, motivo, avisar=avisar_dono):
+    """Guarda o pedido de loja que depende do dono e manda o link de confirmação para ele."""
+    feed = url_segura(d.get("feed"), True, lambda h: True)
+    if not feed or any(p["feed"] == feed for p in reg.setdefault("pendentes", [])):
+        return
+    p = {"codigo": secrets.token_hex(16), "loja": _texto(d.get("loja"), 60), "feed": feed, "contato": _texto(d.get("contato"), 120),
+         "motivo": motivo, "quando": _agora().isoformat(timespec="minutes")}
+    reg["pendentes"].append(p)
+    p["avisado"] = avisar(
+        f"🏬 Ofertas Elite: a loja {p['loja']} ({dom(feed)}) pediu para entrar no radar pelo feed de produtos.\n"
+        f"{motivo}.\nContato deixado: {p['contato'] or 'nenhum'}\n\n"
+        f"Liberar ou recusar: {SITE}/black/enviar?pedido={p['codigo']}")
+
+
+def decidir(reg, cad, decisoes, avisar=avisar_dono):
+    """Aplica as decisões do dono ({código: "aprovar" ou "recusar"}). Devolve quantas lojas foram liberadas."""
+    corte = (_agora() - dt.timedelta(days=PENDENTE_DIAS)).isoformat()
+    reg["pendentes"] = [p for p in reg.get("pendentes", []) if p.get("quando", "") >= corte]
+    liberadas = 0
+    for p in list(reg["pendentes"]):
+        dec = decisoes.get(p["codigo"])
+        if dec not in ("aprovar", "recusar"):
+            continue
+        reg["pendentes"].remove(p)
+        if dec == "aprovar" and not any(f.get("url") == p["feed"] for f in cad):
+            cad.append({"loja": p["loja"], "url": p["feed"], "desde": _agora().date().isoformat(), "origem": "formulário do site, liberado pelo dono"})
+            liberadas += 1
+        reg.setdefault("envios", []).append({"tipo": "loja", "loja": p["loja"], "feed": p["feed"], "contato": p["contato"],
+                                             "quando": _agora().isoformat(timespec="minutes"),
+                                             "resultado": "liberado pelo dono" if dec == "aprovar" else "recusado pelo dono"})
+        print(f"decisão do dono: {p['loja']} -> {'liberada' if dec == 'aprovar' else 'recusada'}")
+        avisar(f"✅ Ofertas Elite: {p['loja']} liberada. O feed entra na próxima leitura do robô (até 3 horas)." if dec == "aprovar"
+               else f"Ofertas Elite: pedido da loja {p['loja']} recusado e apagado.")
+    return liberadas
+
+
+def _decisoes(s3):
+    """Decisões gravadas pelo site: {código: decisão}. Cada objeto é lido uma vez e apagado."""
+    saida = {}
+    for o in s3.list_objects_v2(Bucket=BUCKET, Prefix=DECISOES, MaxKeys=100).get("Contents", []):
+        cod = o["Key"][len(DECISOES):].removesuffix(".json")
+        if re.fullmatch(r"[0-9a-f]{32}", cod) and o["Size"] <= 200:
+            try:
+                saida[cod] = json.loads(s3.get_object(Bucket=BUCKET, Key=o["Key"])["Body"].read().decode("utf-8")).get("decisao")
+            except (ValueError, UnicodeDecodeError, AttributeError):
+                pass
+        s3.delete_object(Bucket=BUCKET, Key=o["Key"])
+    return saida
+
+
 def processar(radar):
     """Chamado pelo radar a cada ciclo, depois da coleta. Nunca levanta erro que pare o ciclo."""
     hist, hoje_d = radar.ler(radar.HIST, {}), radar.ler(radar.HOJE, {})
@@ -282,6 +355,8 @@ def processar(radar):
                 if entra:
                     cad.append(entra)
                     _gravar(feeds.CADASTRO, cad)
+                elif res.startswith("aguardando"):
+                    pedir_confirmacao(reg, d, res.removeprefix("aguardando: "))
                 reg["envios"].append({"tipo": "loja", "loja": _texto(d.get("loja"), 60), "feed": _texto(d.get("feed"), 400),
                                       "contato": _texto(d.get("contato"), 120), "quando": _texto(d.get("quando"), 30), "resultado": res})
                 print(f"envio de loja: {_texto(d.get('loja'), 60)} -> {res}")
@@ -294,6 +369,11 @@ def processar(radar):
             s3.delete_object(Bucket=BUCKET, Key=chave)
             novos += 1
         _limpar_taxa(s3)
+        antes = json.dumps(reg.get("pendentes", []), sort_keys=True)
+        if decidir(reg, cad, _decisoes(s3)):
+            _gravar(feeds.CADASTRO, cad)
+        if json.dumps(reg.get("pendentes", []), sort_keys=True) != antes:
+            novos += 1  # força gravar o registro
     ofertas = conferir_dicas(ativas, hist, radar.SUSPEITO, radar.aparada)
     _gravar(DICAS, ativas)
     if novos:
@@ -311,6 +391,6 @@ def processar(radar):
         mudou[s] = ent
     if mudou:
         radar.mesclar(radar.HOJE, mudou)
-    aguardando = sum(1 for e in reg["envios"] if str(e.get("resultado", "")).startswith("aguardando"))
+    aguardando = len(reg.get("pendentes", []))
     print(f"ok envios do site: {novos} novos, {len(ativas)} indicações em aberto, {sum(len(v) for v in mudou.values())} no ar, "
           f"{aguardando} lojas aguardando o dono")
