@@ -170,7 +170,8 @@ def saude(estado, rodando, comeco, agora):
     robos = {}
     for robo in AGENDA:
         try:
-            cauda = [URL.sub("<link>", l)[:240] for l in (LOGS / f"{robo}.log").read_text(encoding="utf-8", errors="ignore").splitlines() if l.strip()][-12:]
+            cauda = [URL.sub("<link>", l)[:240] for l in (LOGS / f"{robo}.log").read_text(encoding="utf-8", errors="ignore").splitlines()
+                     if l.strip() and not re.fullmatch(r"aviso: [\w-]+: Bloqueado", l.strip())][-25:]  # sem o ruído de jogo a jogo
         except OSError:
             cauda = []
         robos[robo] = {"rodando_desde": comeco.get(robo) if robo in rodando else None, "ultimo_ok": estado["ultimo_ok"].get(robo),
