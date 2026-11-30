@@ -1133,6 +1133,8 @@ def build(radar_itens, armadilhas, quase=(), outras=()):
                    "não sobre o preço \"de\" da loja. Atualizado a cada 30 minutos.") if melhor else None
     descr = descr_curta or ("Radar de ofertas de jogos de tabuleiro com desconto real de 20% ou mais sobre a média aparada do histórico "
              "de preços, com nota BGG, loja, link e horário da verificação.")
+    if melhor:  # título da prévia do link (WhatsApp, redes): o número do dia chama o clique
+        titulo = f"Ofertas Elite: jogos de tabuleiro até {pct(maior)} abaixo do preço médio"
     # cartão de prévia do WhatsApp com os números e as capas das três melhores ofertas (tools/black/cartao_black.py);
     # o ?v= muda quando o cartão muda, para o WhatsApp e as redes buscarem a imagem nova
     og_img = f"{SITE}/img/og/capa-premios.jpg"
