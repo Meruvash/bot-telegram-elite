@@ -33,6 +33,12 @@ por ciclo** (cerca de 700 por semana). Usar o Actions como servidor permanente f
 | GitHub Actions | 10 workflows | **nenhum**: o repositório não tem `.github/` |
 | Publicação do /black/ | commit no repositório do site | **Cloudflare R2** (como já era desde 24/11) |
 
+**Diretriz do dono: a operação não para** (30/11/2026). A continuidade das promoções novas é essencial e não pode ser
+impedida nem paralisada por um erro simples. Se uma fonte de ofertas ou um canal de divulgação falhar (Telegram sem
+variável, API fora do ar, loja bloqueando, feed quebrado), o robô registra o aviso, segue com as outras fontes e
+publica a página com o que deu certo. No código, toda fonte roda dentro de `radar.fonte()`; fonte nova entra do mesmo
+jeito. Telegram, alertas e avisos ao dono são saídas: nunca condicionam a coleta nem a publicação.
+
 **Regras que não se quebram** (o `checar_seguranca.py` confere todas e falha se alguma for quebrada):
 1. Nunca criar `.github/workflows/` neste repositório.
 2. Nenhum robô faz commit, push, pull, fetch ou chama a API do GitHub.

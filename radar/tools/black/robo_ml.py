@@ -24,7 +24,7 @@ def main():
     print("-- robô Mercado Livre")
     ofertas = radar.ler(radar.HOJE, {})
     antes = {s: json.dumps([o.get("api") for o in of["ofertas"]], sort_keys=True) for s, of in ofertas.items()}
-    apis.mercado_livre(ofertas, idade_h=idade)
+    radar.fonte("API do Mercado Livre", lambda: apis.mercado_livre(ofertas, idade_h=idade))
     mexidos = {s: of for s, of in ofertas.items() if json.dumps([o.get("api") for o in of["ofertas"]], sort_keys=True) != antes[s]}
     if mexidos:
         radar.mesclar(radar.HOJE, mexidos)
@@ -47,9 +47,11 @@ def main():
     pagina_black.build(*r)
     ml = [x for lista in r for x in lista if x.get("fonte_preco") == "API do Mercado Livre"]
     print(f"ok página: {len(ml)} ofertas com preço do Mercado Livre na página")
-    import alertas
-    with radar._TravaDados():
-        alertas.avisar(r[0] + r[3])
+    def _alertas():
+        import alertas
+        with radar._TravaDados():
+            alertas.avisar(r[0] + r[3])
+    radar.fonte("alertas no celular", _alertas)
 
 
 if __name__ == "__main__":

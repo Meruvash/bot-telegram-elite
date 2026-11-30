@@ -324,6 +324,16 @@ def aparada(valores):
     return mean(v)
 
 
+def fonte(nome, fn):
+    """Roda uma fonte de ofertas isolada: erro numa fonte vira aviso no registro e as outras seguem.
+    Diretriz do dono (30/11/2026): promoção nova não pode parar por causa de um erro simples numa das fontes."""
+    try:
+        return fn()
+    except Exception as ex:  # noqa: BLE001
+        print(f"aviso: fonte pulada nesta rodada: {nome} ({ex.__class__.__name__}: {str(ex)[:160]})")
+        return None
+
+
 def conferir_lojas(margem=0.15):
     """Abre na própria loja as ofertas candidatas (desconto real de 15% ou mais pelo Compara Jogos) e grava preço e estoque."""
     import lojas
@@ -769,12 +779,11 @@ def main(robo=None, acao=None):
     lojas.modo(robo)
     print(f"-- robô {robo}, leitura {a.acao}")
     if a.acao == "varrer":
-        coletar(slugs_sitemap()[a.desde:], registrar_lista=True, limite=a.limite)
+        fonte("Compara Jogos (varredura)", lambda: coletar(slugs_sitemap()[a.desde:], registrar_lista=True, limite=a.limite))
     elif a.acao == "coletar":
-        alvo = list(dict.fromkeys(ler(LISTA, []) + slugs_quedas()))
-        coletar(alvo, registrar_lista=True, limite=a.limite)
+        fonte("Compara Jogos (coleta)", lambda: coletar(list(dict.fromkeys(ler(LISTA, []) + slugs_quedas())), registrar_lista=True, limite=a.limite))
     elif a.acao == "rapida":
-        coletar(list(dict.fromkeys(slugs_quedas() + perto_do_corte())), limite=a.limite)
+        fonte("Compara Jogos (leitura rápida)", lambda: coletar(list(dict.fromkeys(slugs_quedas() + perto_do_corte())), limite=a.limite))
         try:
             novos = slugs_novos()
         except Exception as ex:  # sitemap fora do ar: a descoberta fica para a próxima leitura
@@ -782,33 +791,35 @@ def main(robo=None, acao=None):
             print("aviso: descoberta de jogos novos pulada:", ex)
         if novos:
             print(f"-- descoberta: {len(novos)} jogos ainda não acompanhados")
-            coletar(novos, registrar_lista=True)
+            fonte("Compara Jogos (jogos novos)", lambda: coletar(novos, registrar_lista=True))
     if a.acao != "pagina":
+        # DIRETRIZ DO DONO (30/11/2026): a continuidade das promoções novas é essencial. Cada fonte roda isolada
+        # (fonte()): se uma falha, as outras seguem e a página é publicada com o que deu certo. Nunca ponha uma
+        # fonte nova aqui fora de fonte().
         if robo == "educado":
-            import apis
-            import feeds
-            ofertas = ler(HOJE, {})
-            alvo = set(perto_do_corte(1200))
-            apis.enriquecer(ofertas, so=alvo)
-            feeds.juntar(ler(HIST, {}), ofertas)
-            mesclar(HOJE, {s: ofertas[s] for s in ofertas if s in alvo or any(o.get("fonte") == "feed da loja" for o in ofertas[s]["ofertas"])})
-        try:  # feed de loja e promoção indicada pelo formulário do site (tools/black/envios.py)
+            def _apis_e_feeds():
+                import apis
+                import feeds
+                ofertas = ler(HOJE, {})
+                alvo = set(perto_do_corte(1200))
+                fonte("APIs (Keepa e Mercado Livre)", lambda: apis.enriquecer(ofertas, so=alvo))
+                fonte("feeds e catálogos das lojas", lambda: feeds.juntar(ler(HIST, {}), ofertas))
+                mesclar(HOJE, {s: ofertas[s] for s in ofertas if s in alvo or any(o.get("fonte") == "feed da loja" for o in ofertas[s]["ofertas"])})
+            fonte("APIs e feeds", _apis_e_feeds)
+
+        def _envios():  # feed de loja e promoção indicada pelo formulário do site (tools/black/envios.py)
             import envios
             envios.processar(sys.modules[__name__])
-        except Exception as ex:  # noqa: BLE001  nada que venha do formulário pode parar o ciclo
-            print("aviso: envios do site pulados:", ex)
-        conferir_lojas()
-        import promobit
+        fonte("envios do site", _envios)
+        fonte("conferência nas lojas", conferir_lojas)
         if robo == "educado":
-            import cupons
-            cupons.ler()
-            promobit.ler_cupons()
+            fonte("cupons das lojas", lambda: __import__("cupons").ler())
+            fonte("cupons do Promobit", lambda: __import__("promobit").ler_cupons())
         else:
-            promobit.ler_ofertas()
-            import telegram
-            telegram.ler()
-        atualizar_links_comunidade()
-        lojas.salvar()
+            fonte("ofertas do Promobit", lambda: __import__("promobit").ler_ofertas())
+            fonte("canais públicos do Telegram", lambda: __import__("telegram").ler())
+        fonte("links da comunidade", atualizar_links_comunidade)
+        fonte("estado das lojas", lojas.salvar)
     import pagina_black
     with _TravaDados():
         r = calcular()
@@ -816,9 +827,11 @@ def main(robo=None, acao=None):
     pagina_black.robo()
     pagina_black.lojista()
     if a.acao != "pagina":
-        import alertas  # alerta no celular de quem assinou o canal, para cada jogo que entrou no radar
-        with _TravaDados():
-            alertas.avisar(r[0] + r[3])
+        def _alertas():  # alerta no celular de quem assinou o canal, para cada jogo que entrou no radar
+            import alertas
+            with _TravaDados():
+                alertas.avisar(r[0] + r[3])
+        fonte("alertas no celular", _alertas)
 
 
 if __name__ == "__main__":
