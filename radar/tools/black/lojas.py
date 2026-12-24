@@ -256,32 +256,36 @@ def preco_avista(html, tabela):
     return None
 
 
-def conferir(url, esperado=None):
+def conferir(url, esperado=None, desde=None):
     """Preço e estoque na página da loja. Devolve dict ou None quando não pôde ou não conseguiu ler.
 
     "preco" é o preço à vista (Pix) quando a página o mostra; nesse caso "tabela" traz o preço sem o desconto do Pix.
 
     `esperado` é o preço informado ao Compara Jogos: leitura muito distante dele (menos da metade ou mais de 60%
     acima) é tratada como erro de leitura, não como preço. Se a mesma página foi lida há menos de 12 horas e o preço
-    informado ao Compara Jogos não mudou, devolve a leitura anterior sem visitar a loja de novo."""
+    informado ao Compara Jogos não mudou, devolve a leitura anterior sem visitar a loja de novo. `desde` (data em UTC) recusa
+    leitura anterior a ela. "hora" é quando a página foi lida de verdade, não quando a leitura foi reaproveitada."""
     if not url:
         return None
     antes = _estado["precos"].get(url)
     agora = dt.datetime.now(dt.timezone.utc)
-    if MODO == "educado" and antes and antes.get("cj") == esperado and antes.get("hora", "") >= (agora - REUSO).isoformat():
-        return {"preco": antes["preco"], "estoque": antes["estoque"], "reaproveitado": True,
+    if MODO == "educado" and antes and antes.get("cj") == esperado and antes.get("hora", "") >= max((agora - REUSO).isoformat(), desde or ""):
+        return {"preco": antes["preco"], "estoque": antes["estoque"], "reaproveitado": True, "hora": antes["hora"],
                 **({"tabela": antes["tabela"]} if antes.get("tabela") else {})}
     h = pagina(url)
     if h is None:
         return None
     preco, estoque = _ler_pagina(h, url)
+    if preco is None and esperado and (estoque is False or re.search(r"id=[\"']preco_atual[\"'][^>]*value=[\"']0(?:\.0+)?[\"']", h)):
+        preco, estoque = esperado, False  # página do produto sem preço nenhum (Tray zera o valor): esgotou
     if preco is None or (esperado and not (esperado * 0.5 <= preco <= esperado * 1.6)):
         return None
     lido = {"preco": preco, "estoque": estoque}
     avista = preco_avista(h, preco)
     if avista:
         lido.update({"preco": avista, "tabela": preco})
-    _estado["precos"][url] = {**lido, "cj": esperado, "hora": agora.isoformat(timespec="minutes")}
+    lido["hora"] = agora.isoformat(timespec="minutes")
+    _estado["precos"][url] = {**lido, "cj": esperado}
     return lido
 
 

@@ -22,7 +22,7 @@ DADOS = Path(__file__).resolve().parents[2] / "conteudo" / "black"
 CACHE = DADOS / "catalogos_cache"
 RESERVA = 25                          # páginas da cota diária que ficam para a conferência de ofertas
 VALIDADE = dt.timedelta(hours=11)     # catálogo lido por inteiro: só volta à loja depois disso
-GUARDA = dt.timedelta(hours=48)       # produto que não é visto há mais tempo sai
+GUARDA = dt.timedelta(hours=84)       # (loja grande leva 3 dias para ser lida inteira) produto que não é visto há mais tempo sai
 JUNTAS = 10                           # lojas lidas ao mesmo tempo (cada loja, uma página por vez)
 
 # domínio: (nome da loja, plataforma, caminho da listagem com {p} no número da página)
@@ -57,6 +57,14 @@ LOJAS = {
     "bravojogos.com.br": ("Bravo Jogos", "lista", "/jogos-de-tabuleiro-e-cardgames?page={p}"),
     "www.odisseiajogos.com.br": ("Odisseia Jogos", "lista", "/board-games?page={p}"),
 }
+# lojas que não cabem na cota de um dia: a página de promoções vem primeiro, uma vez por dia, e o resto segue aos poucos
+PROMO = {
+    "www.tavernareal.com": ("/promocoes" + _TRAY,),
+    "www.playeasy.com.br": ("/ofertas-da-semana" + _TRAY, "/promocoes" + _TRAY),
+    "www.cangaiajogos.com.br": ("/outlet" + _TRAY, "/promocoes" + _TRAY),
+}
+PROMO_VALE = dt.timedelta(hours=20)
+PROMO_PAGINAS = 12
 # usado, avariado, aberto ou aluguel não é a oferta que o leitor espera
 NAO_NOVO = re.compile(r"(?i)\b(avariad[oa]s?|usad[oa]s?|semi ?-?nov[oa]s?|segunda m[aã]o|abert[oa]|danificad[oa]|loca[cç][aã]o|aluguel|brech[oó]|outlet)\b")
 
@@ -187,29 +195,54 @@ def ler_loja(dom):
     iso = lambda t: t.isoformat(timespec="seconds")  # noqa: E731
     agora = lambda: dt.datetime.now(dt.timezone.utc)  # noqa: E731
     base, lidas = f"https://{dom}", 0
-    if c["proxima"] > 1 or c["completo"] < iso(agora() - VALIDADE):
-        if c["proxima"] == 1:
-            c["inicio"] = iso(agora())
-        while lojas.MODO != "educado" or lojas._loja(dom)["paginas"] < lojas.LIMITE_DIA - RESERVA:
-            url = base + caminho.format(p=c["proxima"])
-            h = lojas.pagina(url)
-            if h is None and (c["proxima"] == 1 or not lojas.permitido(url)):
-                break  # recusou, saiu do ar ou acabou a cota: continua daqui na próxima vez
-            lidas += h is not None
-            achados = {i["url"]: {**i, "hora": iso(agora())} for i in (itens_da_pagina(tipo, h, base) if h else [])}
-            novos = [u for u in achados if c["itens"].get(u, {}).get("hora", "") < c["inicio"]]
-            c["itens"].update(achados)
-            if not novos:  # página vazia, repetida ou além da última: acabou o catálogo
-                if c["proxima"] > 1:  # a primeira página vazia é erro de leitura, não loja vazia
-                    c["itens"] = {u: i for u, i in c["itens"].items() if i["hora"] >= c["inicio"]}  # o que sumiu, esgotou
-                    c["completo"] = iso(agora())
-                c["proxima"] = 1
-                break
-            c["proxima"] += 1
+    tem_cota = lambda: lojas.MODO != "educado" or lojas._loja(dom)["paginas"] < lojas.LIMITE_DIA - RESERVA  # noqa: E731
+
+    def abrir(url):
+        """None quando a página não veio; senão {link: produto} do que ela lista."""
+        nonlocal lidas
+        h = lojas.pagina(url)
+        lidas += h is not None
+        return None if h is None else {i["url"]: {**i, "hora": iso(agora())} for i in itens_da_pagina(tipo, h, base)}
+
+    def gravar():
         corte = iso(agora() - GUARDA)
         c["itens"] = {u: i for u, i in c["itens"].items() if i["hora"] >= corte}
         CACHE.mkdir(parents=True, exist_ok=True)
         arq.write_text(json.dumps(c, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    if dom in PROMO and c.get("promo", "") < iso(agora() - PROMO_VALE):
+        for lista in PROMO[dom]:
+            vistos, p = set(), 1
+            while tem_cota() and lidas < PROMO_PAGINAS:
+                achados = abrir(base + lista.format(p=p)) or {}
+                if not set(achados) - vistos:
+                    break
+                vistos |= set(achados)
+                c["itens"].update(achados)
+                c["promo"] = iso(agora())
+                p += 1
+        gravar()
+    if c["proxima"] > 1 or c["completo"] < iso(agora() - VALIDADE):
+        if c["proxima"] == 1:
+            c["inicio"], c["vistos"] = iso(agora()), []
+        vistos = set(c.get("vistos") or [])  # só o que esta varredura já listou: produto visto na página de promoções não conta
+        while tem_cota():
+            url = base + caminho.format(p=c["proxima"])
+            achados = abrir(url)
+            if achados is None and (c["proxima"] == 1 or not lojas.permitido(url)):
+                break  # recusou, saiu do ar ou acabou a cota: continua daqui na próxima vez
+            achados = achados or {}
+            c["itens"].update(achados)
+            if not set(achados) - vistos:  # página vazia, repetida ou além da última: acabou o catálogo
+                if c["proxima"] > 1:  # a primeira página vazia é erro de leitura, não loja vazia
+                    c["itens"] = {u: i for u, i in c["itens"].items() if i["hora"] >= c["inicio"]}  # o que sumiu, esgotou
+                    c["completo"] = iso(agora())
+                c["proxima"], vistos = 1, set()
+                break
+            vistos |= set(achados)
+            c["proxima"] += 1
+        c["vistos"] = sorted(vistos)
+        gravar()
     bons = [i for i in c["itens"].values() if i["estoque"] and i["por"] > 1 and not NAO_NOVO.search(i["titulo"])]
     print(f"   catálogo de {dom}: {lidas} páginas lidas agora, {len(bons)} produtos em estoque")
     return bons

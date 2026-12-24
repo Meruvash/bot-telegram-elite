@@ -113,6 +113,88 @@ class LerLoja(unittest.TestCase):
         self.assertEqual(self.ler({}), (["Koi"], 1))
 
 
+    def test_promocoes_primeiro_e_nao_encerram_a_varredura(self):
+        lidas = []
+        promo, lista = {1: cartao("Koi", 90, None), 2: cartao("Koi", 90, None)}, {1: cartao("Koi", 90, None), 2: cartao("Jungo", 50, None)}
+
+        def pagina(u):
+            lidas.append(u)
+            return (promo if "/promo/" in u else lista).get(int(u.rstrip("/").split("/")[-1]))
+        with mock.patch.object(c, "PROMO", {"l": ("/promo/{p}/",)}), mock.patch.object(c.lojas, "pagina", pagina):
+            self.assertEqual(sorted(i["titulo"] for i in c.ler_loja("l")), ["Jungo", "Koi"])
+            self.assertEqual([u.split("/", 3)[3] for u in lidas], ["promo/1/", "promo/2/", "p/1/", "p/2/", "p/3/"])
+            lidas.clear()
+            c.ler_loja("l")
+        self.assertEqual(lidas, [])
+
+
+class HistoricoEConferencia(unittest.TestCase):
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        d = Path(t.name)
+        for k, v in {"DADOS": d, "HIST": d / "h.json", "HOJE": d / "o.json", "PRECOS_LOJAS": d / "p.json", "EXCLUIR": d / "e.json"}.items():
+            p = mock.patch.object(radar, k, v)
+            p.start()
+            self.addCleanup(p.stop)
+        self.t = radar.agora()
+
+    def quando(self, horas):
+        return (self.t - radar.dt.timedelta(hours=horas)).astimezone(radar.dt.timezone.utc).isoformat()
+
+    def dados(self, *ofertas):
+        pts = {(self.t.date() - radar.dt.timedelta(days=n)).isoformat(): 200.0 for n in range(5, 90)}
+        radar.gravar(radar.HIST, {"koi": {"nome": "Koi", "tipo": "game", "pontos": pts}})
+        radar.PRECOS_LOJAS.unlink(missing_ok=True)
+        base = {"loja": "O", "loja_id": "o", "tipo": "LINK", "de": 200, "atualizado": self.quando(0)}
+        radar.gravar(radar.HOJE, {"koi": {"verificado": "", "ofertas": [{**base, "url": f"https://o.com/{n}", **o} for n, o in enumerate(ofertas)]}})
+
+    def anotado(self, *ofertas):
+        self.dados(*ofertas)
+        radar.registrar_precos()
+        dia = self.t.date().isoformat()
+        self.assertEqual(radar.ler(radar.HIST, {})["koi"]["pontos"].get(dia), radar.ler(radar.PRECOS_LOJAS, {}).get("koi", {}).get(dia))
+        return radar.ler(radar.HIST, {})["koi"]["pontos"].get(dia)
+
+    def test_anota_o_menor_preco_do_dia_entre_as_lojas(self):
+        cat = {"fonte": "feed da loja"}
+        lido = lambda p, e=True: {"loja_agora": {"preco": p, "estoque": e, "hora": self.t.isoformat()}}  # noqa: E731
+        self.assertEqual(self.anotado({**cat, "por": 180.0}, {**cat, "por": 170.0}, {"por": 190.0, **lido(160.0)}), 160.0)
+        self.assertEqual(self.anotado({**cat, "por": 180.0}, {**cat, "por": 150.0, **lido(150.0, False)}, {**cat, "por": 20.0}, {"por": 100.0},
+                                      {**cat, "por": 120.0, "loja": "Amazon"}), 180.0)
+
+    def test_nao_anota_sem_catalogo_nem_preco_absurdo(self):
+        self.assertIsNone(self.anotado({"por": 150.0, "loja_agora": {"preco": 150.0, "estoque": True, "hora": self.t.isoformat()}}))
+        self.assertIsNone(self.anotado({"fonte": "feed da loja", "por": 500.0}))
+
+    def test_robo_rapido_volta_a_oferta_do_catalogo_a_cada_3_horas(self):
+        def visitas(por, horas):
+            la = {"loja_agora": {"preco": por, "estoque": True, "hora": (self.t - radar.dt.timedelta(hours=horas)).isoformat()}} if horas is not None else {}
+            self.dados({"fonte": "feed da loja", "por": por, "atualizado": self.quando(8), **la})
+            with mock.patch.object(c.lojas, "MODO", "normal"), mock.patch.object(c.lojas, "conferir", return_value={
+                    "preco": por, "estoque": False, "hora": self.quando(0)}) as m:
+                radar.conferir_lojas()
+            return m.call_count
+        self.assertEqual([visitas(120.0, h) for h in (None, 1, 4, 9)], [1, 0, 1, 1])
+        self.assertEqual(visitas(165.0, None), 0)
+        self.assertEqual(visitas(120.0, 4), 1)
+        self.assertFalse(radar.ler(radar.HOJE, {})["koi"]["ofertas"][0]["loja_agora"]["estoque"])
+
+    def test_leitura_reaproveitada_guarda_a_hora_real(self):
+        h = self.quando(5)
+        with mock.patch.dict(c.lojas._estado["precos"], {"u": {"preco": 9.0, "estoque": True, "cj": 9.0, "hora": h}}), \
+                mock.patch.object(c.lojas, "MODO", "educado"), mock.patch.object(c.lojas, "pagina", return_value=None) as p:
+            self.assertEqual(c.lojas.conferir("u", 9.0)["hora"], h)
+            self.assertIsNone(c.lojas.conferir("u", 9.0, desde=self.quando(2)))
+            self.assertEqual(p.call_count, 1)
+
+    def test_pagina_sem_preco_e_esgotado(self):
+        with mock.patch.object(c.lojas, "pagina", return_value='<input id="preco_atual" value="0.00" />'), mock.patch.dict(c.lojas._estado["precos"], {}):
+            self.assertEqual(c.lojas.conferir("https://x.com/a", 50.0)["estoque"], False)
+        with mock.patch.object(c.lojas, "pagina", return_value="<p>manutenção</p>"):
+            self.assertIsNone(c.lojas.conferir("https://x.com/b", 50.0))
+
+
 class Juntar(unittest.TestCase):
     def juntar(self, itens, ofertas, hist):
         with mock.patch.object(c, "ler_todas", lambda: {"www.omniverse.com.br": itens}), mock.patch.object(feeds, "CADASTRO", Path("/nao/existe")), \

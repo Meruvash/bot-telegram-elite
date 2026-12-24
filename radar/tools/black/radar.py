@@ -348,29 +348,85 @@ def fonte(nome, fn):
         return None
 
 
+CATALOGO_RELER = dt.timedelta(hours=3)  # intervalo entre conferências de uma oferta de catálogo que está no ar
+CATALOGO_LOTE = 12                      # no máximo tantas páginas dessas por loja em cada rodada do robô rápido
+PRECOS_LOJAS = DADOS / "precos_lojas.json"  # o que o próprio radar anotou, à parte: {jogo: {dia: menor preço}}
+FAIXA = (SUSPEITO, 1.6)                 # preço fora desta faixa da média é provável erro ou única loja cara: não entra no histórico
+
+
+def registrar_precos():
+    """Histórico próprio: anota o menor preço do dia de cada jogo entre as lojas, pela mesma régua do Compara Jogos (só loja, produto
+    em estoque, sem Amazon nem Mercado Livre). Desde 24/12/2026, porque o Compara Jogos passou a recusar o robô e a média pararia
+    no tempo. Só anota jogo que apareceu num catálogo inteiro: preço visto só quando há promoção puxaria a média para baixo."""
+    hist, novos = ler(HIST, {}), {}
+    hoje = agora().date()
+    for s, of in ler(HOJE, {}).items():
+        pts = [p for d, p in (hist.get(s) or {}).get("pontos", {}).items() if d >= (hoje - dt.timedelta(days=JANELA)).isoformat()]
+        if len(pts) < 5:
+            continue
+        ref, dias, no_catalogo = aparada(pts), {}, set()
+        for o in of.get("ofertas", []):
+            catalogo, la = o.get("fonte") == "feed da loja", o.get("loja_agora") or {}
+            if o.get("tipo") != "LINK" or not o.get("por") or FORA.search(o["loja"] + o["loja_id"]) or outro_produto(o, hist[s]):
+                continue
+            quando, por = _instante(o.get("atualizado")), o["por"]
+            if la and (not catalogo or _instante(la.get("hora")) >= quando):
+                if la.get("estoque") is False:
+                    continue
+                quando, por = _instante(la.get("hora")), la["preco"]
+            elif not catalogo:
+                continue  # preço que o Compara Jogos informou: já está no histórico dele
+            dia = quando.astimezone(BR).date()
+            if (hoje - dia).days > 4 or not ref * FAIXA[0] <= por <= ref * FAIXA[1]:
+                continue
+            dias[dia.isoformat()] = min(por, dias.get(dia.isoformat(), 1e9))
+            if catalogo:
+                no_catalogo.add(dia.isoformat())
+        dias = {d: p for d, p in dias.items() if d in no_catalogo}
+        if dias:
+            novos[s] = dias
+    mesclar(HIST, {s: {**hist[s], "pontos": d} for s, d in novos.items()})
+    with _TravaDados():
+        meu, corte = ler(PRECOS_LOJAS, {}), (hoje - dt.timedelta(days=400)).isoformat()
+        for s, d in novos.items():
+            junto = meu.get(s, {})
+            for dia, p in d.items():
+                junto[dia] = min(p, junto.get(dia, 1e9))
+            meu[s] = {k: v for k, v in sorted(junto.items()) if k >= corte}
+        gravar(PRECOS_LOJAS, meu)
+    print(f"ok histórico próprio: preço do dia anotado para {len(novos)} jogos")
+
+
 def conferir_lojas(margem=0.15):
     """Abre na própria loja as ofertas candidatas (desconto real de 15% ou mais pelo Compara Jogos) e grava preço e estoque."""
     import lojas
     hist, hoje_d = ler(HIST, {}), ler(HOJE, {})
     lidas = 0
-    mexidos = set()
+    mexidos, por_loja = set(), {}
+    rapido = lojas.MODO != "educado"
     for s, of in hoje_d.items():
         pts = list(hist.get(s, {}).get("pontos", {}).values())
         if len(pts) < 5:
             continue
         ref = aparada(pts)
         for o in of["ofertas"]:
-            o.pop("loja_agora", None)
+            antes = o.pop("loja_agora", None) or {}
             if o["tipo"] != "LINK" or not o["por"] or FORA.search(o["loja"] + o["loja_id"]):
                 continue
             if (ref - o["por"]) / ref < margem or o["por"] < ref * SUSPEITO:
                 continue
-            if o.get("fonte") == "feed da loja" and lojas.MODO != "educado":
-                continue  # catálogo da loja: o robô educado confirma o estoque na página, dentro da cota; o normal não repete
-            r = lojas.conferir(o["url"], o["por"])
+            catalogo = o.get("fonte") == "feed da loja"
+            if catalogo and rapido:
+                # oferta do catálogo que está no ar: o robô rápido volta à página a cada CATALOGO_RELER, para o esgotado sair logo
+                vista = _instante(antes.get("hora"))
+                if (ref - o["por"]) / ref < CORTE or por_loja.get(o["loja_id"], 0) >= CATALOGO_LOTE or (
+                        vista >= _instante(o.get("atualizado")) and agora() - vista < CATALOGO_RELER):
+                    continue
+                por_loja[o["loja_id"]] = por_loja.get(o["loja_id"], 0) + 1
+            r = lojas.conferir(o["url"], o["por"], desde=_instante(o.get("atualizado")).astimezone(dt.timezone.utc).isoformat() if catalogo else None)
             lidas += 1
             if r:
-                o["loja_agora"] = {**r, "hora": agora().isoformat(timespec="minutes")}
+                o["loja_agora"] = {**r, "hora": _instante(r["hora"]).astimezone(BR).isoformat(timespec="minutes")}
                 mexidos.add(s)
     hoje_d = mesclar(HOJE, {s: hoje_d[s] for s in mexidos})
     ok = sum(1 for of in hoje_d.values() for o in of["ofertas"] if o.get("loja_agora"))
@@ -841,6 +897,7 @@ def main(robo=None, acao=None):
         fonte("envios do site", _envios)
         fonte("conferência nas lojas", conferir_lojas)
         if robo == "educado":
+            fonte("histórico próprio de preços", registrar_precos)
             fonte("cupons das lojas", lambda: __import__("cupons").ler())
             fonte("cupons do Promobit", lambda: __import__("promobit").ler_cupons())
         else:

@@ -1204,7 +1204,7 @@ def robo():
   Ele leva gente para a sua loja: cada oferta do radar tem link direto para a página do produto.</p>
  </article>
  <section class="bloco"><h2>O que ele faz</h2><ul class="lista" style="display:grid;gap:10px;padding-left:20px;list-style:disc">
-  <li>Lê as páginas de listagem de jogos da loja (as mesmas que o cliente vê) no máximo 2 vezes por dia, para achar promoções.</li>
+  <li>Lê as páginas de listagem de jogos e de promoções da loja (as mesmas que o cliente vê) no máximo 2 vezes por dia, para achar promoções.</li>
   <li>Abre a página de produtos que já estão no nosso radar, para conferir preço e estoque antes de publicar a oferta.</li>
   <li>Abre a página inicial e a de promoções no máximo 3 vezes por dia, para ver cupons que a loja anuncia.</li>
   <li>Na leitura completa, espera 6 segundos entre uma página e outra da mesma loja, não passa de {lojas.LIMITE_DIA} páginas por dia por loja e reaproveita por 12 horas o preço que já leu.</li>
