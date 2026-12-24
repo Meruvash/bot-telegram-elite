@@ -169,7 +169,7 @@ O bot lê só as listas públicas do site (`/black/alertas.json` e `/alertas/con
 
 **Catálogo das lojas** (24/12/2026, `radar/tools/black/catalogos_lojas.py`): o Compara Jogos passou a recusar os robôs, então o robô
 `educado` lê direto a listagem de jogos de 27 lojas (Tray, Nuvemshop, Loja Integrada, Bravo e Odisseia). As rotas foram descobertas com
-o reverse-api-engineer. A leitura segue as regras do robô: robots.txt, 6 segundos entre páginas, no máximo 45 das 60 páginas do dia por
-loja (loja grande continua no dia seguinte) e parada se a loja recusar. O produto casa com o jogo pelo link que o histórico já conhece e,
+o reverse-api-engineer. A leitura segue as regras do robô: robots.txt, 6 segundos entre páginas, no máximo 35 das 60 páginas do dia por
+loja (as outras confirmam preço e estoque das candidatas) (loja grande continua no dia seguinte) e parada se a loja recusar. O produto casa com o jogo pelo link que o histórico já conhece e,
 se não houver, pelo nome igual. O desconto continua sendo contra a média do histórico. Loja nova: uma linha em `LOJAS`. Loja que pediu
 para parar: uma linha em `lojas_pausadas.txt`. Testes: `radar/tools/black/test_catalogos.py`.

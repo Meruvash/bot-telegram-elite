@@ -31,6 +31,11 @@ class Leitores(unittest.TestCase):
         self.assertEqual((a["por"], a["tabela"], a["de"], a["estoque"], a["url"]), (89.91, 99.9, 119.9, True, f"{B}/j/bohnanza"))
         self.assertEqual((b["por"], b["tabela"], b["estoque"]), (300.0, None, False))
 
+    def test_tray_sem_bloco_de_pagamento_esgotou(self):
+        self.assertFalse(c.itens_da_pagina("tray", TRAY.replace('"NO"', '"YES"'), B)[1]["estoque"])
+        sem_pix = TRAY.replace('"NO"', '"YES"').replace("{lower_price_id}", "x")
+        self.assertTrue(all(i["estoque"] for i in c.itens_da_pagina("tray", sem_pix, B)))
+
     def test_nuvem(self):
         i = c.itens_da_pagina("nuvem", cartao("Jungo", 59.9, "R$55,71") + cartao("Koi", 100, "R$93,00"), B)
         self.assertEqual([(x["titulo"], x["por"], x["url"]) for x in i], [("Jungo", 55.71, f"{B}/produtos/jungo/"), ("Koi", 93.0, f"{B}/produtos/koi/")])
@@ -96,7 +101,7 @@ class LerLoja(unittest.TestCase):
         self.assertEqual(self.ler(pgs)[1], 0)
         self.estado["paginas"] = 0
         nomes, n = self.ler(pgs)
-        self.assertEqual((len(nomes), n), (60, 16))
+        self.assertEqual((len(nomes), n), (60, 61 - (c.lojas.LIMITE_DIA - c.RESERVA)))
 
     def test_loja_fora_do_ar_mantem_o_que_tinha(self):
         self.ler({1: cartao("Koi", 100, None)})
@@ -130,10 +135,32 @@ class Juntar(unittest.TestCase):
         self.assertEqual((o["loja"], o["por"], o["tabela"], o["atualizado"][:10]), ("Omni", 80.0, 86.0, "2026-12-24"))
         self.assertEqual(len(of["jogo-novo"]["ofertas"]), 1)
 
+    def test_outra_versao_nao_casa(self):
+        q = {"nome": "Quantik", "tipo": "game"}
+        self.assertTrue(feeds.outra_versao("Quantik Mini", q))
+        self.assertTrue(feeds.outra_versao("Quantik + Sleeves", q))
+        self.assertTrue(feeds.outra_versao("Quantik - Expansão Azul", q))
+        self.assertFalse(feeds.outra_versao("Jogo Quantik 2ª Edição", q))
+        self.assertFalse(feeds.outra_versao("Civil War - Expansão Marvel United", {"nome": "Marvel United: Civil War", "tipo": "expansion"}))
+
     def test_leitura_nova_do_compara_jogos_nao_apaga_o_catalogo(self):
         f = {"url": "u1", "fonte": "feed da loja"}
         r = radar._juntar_oferta({"verificado": "2", "ofertas": [{"url": "u2"}]}, {"verificado": "1", "ofertas": [f, {"url": "u3"}]})
         self.assertEqual([o["url"] for o in r["ofertas"]], ["u2", "u1"])
+
+    def test_preco_mais_novo_vence_a_conferencia_antiga(self):
+        t = radar.agora()
+        dia = lambda n: (t.date() - radar.dt.timedelta(days=n)).isoformat()  # noqa: E731
+        hist = {"koi": {"nome": "Koi", "tipo": "game", "pontos": {dia(n): 200.0 for n in range(1, 90)}}}
+        def por(horas):
+            o = {"loja": "O", "loja_id": "o", "tipo": "LINK", "de": 200, "por": 120.0, "tabela": 130.0, "url": "https://omniverse.com.br/koi", "fonte": "feed da loja",
+                 "atualizado": (t - radar.dt.timedelta(hours=1)).astimezone(radar.dt.timezone.utc).isoformat(),
+                 "loja_agora": {"preco": 100.0, "estoque": True, "hora": (t - radar.dt.timedelta(hours=horas)).isoformat()}}
+            dados = {radar.HIST: hist, radar.HOJE: {"koi": {"verificado": "", "ofertas": [o]}}}
+            with mock.patch.object(radar, "ler", lambda p, x: dados.get(p, x)):
+                r = radar.calcular()
+            return [i["por"] for l in r for i in l]
+        self.assertEqual((por(5), por(0)), ([120.0], [100.0]))
 
 
 if __name__ == "__main__":

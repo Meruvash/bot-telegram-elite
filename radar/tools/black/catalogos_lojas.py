@@ -20,7 +20,7 @@ import lojas
 
 DADOS = Path(__file__).resolve().parents[2] / "conteudo" / "black"
 CACHE = DADOS / "catalogos_cache"
-RESERVA = 15                          # páginas da cota diária que ficam para a conferência de ofertas
+RESERVA = 25                          # páginas da cota diária que ficam para a conferência de ofertas
 VALIDADE = dt.timedelta(hours=11)     # catálogo lido por inteiro: só volta à loja depois disso
 GUARDA = dt.timedelta(hours=48)       # produto que não é visto há mais tempo sai
 JUNTAS = 10                           # lojas lidas ao mesmo tempo (cada loja, uma página por vez)
@@ -98,10 +98,13 @@ def ler_tray(html, base):
             atual = c if c in caminhos else atual
         elif atual:
             pix.setdefault(atual, float(m.group(2)))
+    # produto esgotado aparece com availability YES, mas sem o bloco de pagamento. Se a loja mostra o Pix nos outros, ele esgotou
+    # (24/12/2026: 1.330 esgotados pareciam disponíveis em 5 lojas). Loja que não mostra Pix nenhum: a página do produto decide.
     for p in prods:
         cheio, venda = _n(p.get("price")), _n(p.get("sellPrice"))
         url = re.sub(r"^http:", "https:", p.get("urlProduct") or "")
-        yield _item(p.get("nameProduct"), url, venda or cheio, pix.get(cam(url)), cheio, p.get("availability") == "YES")
+        yield _item(p.get("nameProduct"), url, venda or cheio, pix.get(cam(url)), cheio,
+                    p.get("availability") == "YES" and (not pix or cam(url) in pix))
 
 
 def ler_nuvem(html, base):

@@ -353,8 +353,10 @@ def conferir_lojas(margem=0.15):
             o.pop("loja_agora", None)
             if o["tipo"] != "LINK" or not o["por"] or FORA.search(o["loja"] + o["loja_id"]):
                 continue
-            if (ref - o["por"]) / ref < margem or o["por"] < ref * SUSPEITO or o.get("fonte") == "feed da loja":
-                continue  # o feed é a própria loja informando: não precisa abrir a página
+            if (ref - o["por"]) / ref < margem or o["por"] < ref * SUSPEITO:
+                continue
+            if o.get("fonte") == "feed da loja" and lojas.MODO != "educado":
+                continue  # catálogo da loja: o robô educado confirma o estoque na página, dentro da cota; o normal não repete
             r = lojas.conferir(o["url"], o["por"])
             lidas += 1
             if r:
@@ -396,6 +398,15 @@ def url_oferta(o, api):
     if api and api.get("fonte") == "API do Mercado Livre" and api.get("anuncio") and m:
         return f"https://www.mercadolivre.com.br/p/{m.group(1)}?pdp_filters=item_id:{api['anuncio']}"
     return o["url"]
+
+
+def _instante(quando):
+    """Data e hora com fuso, para comparar leituras gravadas em fusos diferentes; ilegível conta como a mais antiga."""
+    try:
+        t = dt.datetime.fromisoformat(str(quando).replace("Z", "+00:00"))
+    except ValueError:
+        return dt.datetime.min.replace(tzinfo=dt.timezone.utc)
+    return t if t.tzinfo else t.replace(tzinfo=BR)
 
 
 def preco_velho(quando):
@@ -664,6 +675,8 @@ def calcular():
             if o["tipo"] != "LINK" or not o["por"] or (FORA.search(o["loja"] + o["loja_id"]) and not api):
                 continue  # marketplace só entra com vendedor conferido pela API (Amazon pelo Keepa, Mercado Livre pela API)
             la = o.get("loja_agora")
+            if la and o.get("fonte") == "feed da loja" and _instante(la.get("hora")) < _instante(o.get("atualizado")):
+                la = None  # conferência anterior à leitura do catálogo: vale o preço mais novo
             if la and la.get("estoque") is False:
                 continue  # a página da loja diz que acabou
             url = link_oferta(o.get("url"))

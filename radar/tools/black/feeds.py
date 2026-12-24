@@ -140,6 +140,19 @@ def _sem_www(url):
     return u.netloc.lower().removeprefix("www.") + u.path.rstrip("/").lower()
 
 
+VERSAO = re.compile(r"\b(mini|slim|pocket|viagem|travel|grab go|combo|kit|bundle|pack|sleeves?|playmat|insert|organizador|promo|fichas de metal|"
+                    r"demo|demonstracao|refil)\b")
+
+
+def outra_versao(titulo, h):
+    """O link é do jogo, mas o anúncio é de outra coisa: versão menor, combo, acessório ou expansão ligada ao jogo base.
+    O Compara Jogos junta esses anúncios ao jogo e a média do jogo cheio faria um desconto falso (Quantik Mini, 24/12/2026)."""
+    t, n = chave(titulo), chave(h.get("nome"))
+    if set(VERSAO.findall(t)) - set(VERSAO.findall(n)):
+        return True
+    return "expans" in t and "expans" not in n and h.get("tipo") in ("game", "base")
+
+
 def indices(hist, ofertas):
     """({link sem www: jogo}, {nome limpo: jogo}). Link ou nome que serve a dois jogos fica de fora: na dúvida, não casa."""
     por_link, por_nome = {}, {}
@@ -179,7 +192,7 @@ def juntar(hist, ofertas):
             if not it["estoque"] or not it["por"] or not it["url"] or catalogos_lojas.NAO_NOVO.search(it["titulo"] or ""):
                 continue
             s = por_link.get(_sem_www(it["url"])) or por_nome.get(chave(it["titulo"]))
-            if s and s in hist:
+            if s and s in hist and not outra_versao(it["titulo"], hist[s]):
                 achados[it["url"]] = (s, it)
         # o catálogo novo substitui o anterior da mesma loja: o que esgotou sai do radar
         casas = {urlparse(u).netloc.lower().removeprefix("www.") for u in [i["url"] or "" for i in itens]}
