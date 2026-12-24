@@ -135,35 +135,74 @@ def _catalogo_publico(dom):
     return itens
 
 
-def juntar(hist, ofertas):
-    """Acrescenta às ofertas de hoje os produtos dos feeds que batem com jogos acompanhados."""
-    cad = json.loads(CADASTRO.read_text(encoding="utf-8")) if CADASTRO.exists() else []
-    # lojas que já aparecem no radar: testa se publicam o catálogo sem login (uma vez por semana)
-    doms = {}
-    for of in ofertas.values():
+def _sem_www(url):
+    u = urlparse(url or "")
+    return u.netloc.lower().removeprefix("www.") + u.path.rstrip("/").lower()
+
+
+def indices(hist, ofertas):
+    """({link sem www: jogo}, {nome limpo: jogo}). Link ou nome que serve a dois jogos fica de fora: na dúvida, não casa."""
+    por_link, por_nome = {}, {}
+    for s, of in ofertas.items():
         for o in of.get("ofertas", []):
-            d = urlparse(o.get("url") or "").netloc.lower()
-            if d and not lojas.NUNCA.search(d) and o.get("tipo") == "LINK" and not re.search(r"(?i)brech|usad|seminov", d + (o.get("loja") or "")):
-                doms.setdefault(d, o.get("loja") or d)
-    fontes = [(f["loja"], lambda f=f: _baixar(f["loja"], f["url"]), "feed da loja") for f in cad]
-    fontes += [(nome, lambda d=d: _catalogo_publico(d), "catálogo público da loja") for d, nome in sorted(doms.items())]
-    nomes = {}
+            if o.get("tipo") == "LINK" and o.get("url") and o.get("fonte") != "feed da loja" and s in hist:
+                por_link.setdefault(_sem_www(o["url"]), set()).add(s)
     for s, h in hist.items():
         k = chave(h.get("nome"))
         if k and (len(k.split()) >= 2 or len(k) >= 6):
-            nomes.setdefault(k, s)
+            por_nome.setdefault(k, set()).add(s)
+    return tuple({k: next(iter(v)) for k, v in d.items() if len(v) == 1} for d in (por_link, por_nome))
+
+
+def juntar(hist, ofertas):
+    """Acrescenta às ofertas de hoje os produtos dos feeds e catálogos que batem com jogos acompanhados.
+    Devolve os jogos que mudaram (inclusive os que perderam uma oferta que saiu do catálogo)."""
+    import catalogos_lojas
+    cad = json.loads(CADASTRO.read_text(encoding="utf-8")) if CADASTRO.exists() else []
+    # lojas que já aparecem no radar: testa se publicam o catálogo sem login (uma vez por semana)
+    doms, nome_da_loja, fora = {}, {}, catalogos_lojas.pausadas()
+    for of in ofertas.values():
+        for o in of.get("ofertas", []):
+            d = urlparse(o.get("url") or "").netloc.lower()
+            if d and d not in fora and not lojas.NUNCA.search(d) and o.get("tipo") == "LINK" and not re.search(r"(?i)brech|usad|seminov", d + (o.get("loja") or "")):
+                nome_da_loja.setdefault(d.removeprefix("www."), o.get("loja") or d)
+                if d not in catalogos_lojas.LOJAS:
+                    doms.setdefault(d, o.get("loja") or d)
     agora = dt.datetime.now(dt.timezone.utc).isoformat(timespec="minutes")
-    total = 0
-    for loja_nome, pegar, fonte in fontes:
-        for it in pegar():
-            if not it["estoque"] or not it["por"]:
+    por_link, por_nome = indices(hist, ofertas)
+    mudou, total = set(), 0
+
+    def entrar(loja_nome, itens):
+        nonlocal total
+        achados = {}
+        for it in itens:
+            if not it["estoque"] or not it["por"] or not it["url"] or catalogos_lojas.NAO_NOVO.search(it["titulo"] or ""):
                 continue
-            s = nomes.get(chave(it["titulo"]))
-            if not s or s not in ofertas:
-                continue
-            lista = ofertas[s]["ofertas"]
-            lista[:] = [o for o in lista if o.get("url") != it["url"]]
-            lista.append({"loja": loja_nome, "loja_id": urlparse(it["url"]).netloc, "tipo": "LINK", "vendedor": None,
-                          "de": it["de"], "por": it["por"], "url": it["url"], "atualizado": agora, "fonte": "feed da loja"})
+            s = por_link.get(_sem_www(it["url"])) or por_nome.get(chave(it["titulo"]))
+            if s and s in hist:
+                achados[it["url"]] = (s, it)
+        # o catálogo novo substitui o anterior da mesma loja: o que esgotou sai do radar
+        casas = {urlparse(u).netloc.lower().removeprefix("www.") for u in [i["url"] or "" for i in itens]}
+        for s, of in ofertas.items():
+            fica = [o for o in of["ofertas"] if not (o.get("fonte") == "feed da loja" and urlparse(o["url"]).netloc.lower().removeprefix("www.") in casas)]
+            if len(fica) != len(of["ofertas"]):
+                of["ofertas"] = fica
+                mudou.add(s)
+        for url, (s, it) in achados.items():
+            lista = ofertas.setdefault(s, {"verificado": agora, "ofertas": []})["ofertas"]
+            lista[:] = [o for o in lista if _sem_www(o.get("url")) != _sem_www(url)]
+            lista.append({"loja": loja_nome, "loja_id": urlparse(url).netloc, "tipo": "LINK", "vendedor": None, "titulo": it["titulo"],
+                          "de": it["de"], "por": it["por"], "tabela": it.get("tabela"), "url": url,
+                          "atualizado": it.get("hora") or agora, "fonte": "feed da loja"})
+            mudou.add(s)
             total += 1
-    print(f"ok feeds e catálogos: {len(cad)} feeds cadastrados, {len(doms)} lojas testadas, {total} ofertas casadas com jogos acompanhados")
+
+    for f in cad:
+        entrar(f["loja"], _baixar(f["loja"], f["url"]))
+    for d, itens in catalogos_lojas.ler_todas().items():
+        entrar(nome_da_loja.get(d.removeprefix("www."), catalogos_lojas.LOJAS[d][0]), itens)
+    for d, nome in sorted(doms.items()):
+        entrar(nome, _catalogo_publico(d))
+    print(f"ok feeds e catálogos: {len(cad)} feeds cadastrados, {len(catalogos_lojas.LOJAS)} catálogos de loja, "
+          f"{len(doms)} lojas testadas, {total} ofertas casadas com jogos acompanhados")
+    return mudou

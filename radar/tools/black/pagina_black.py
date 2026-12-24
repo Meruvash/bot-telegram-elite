@@ -523,7 +523,7 @@ def cartao(grupo, pre, cps, agora_, destaque=False, pos=None, novo=None, selo=No
             + (f'Nota da oferta: {x["nota"]:.0f} de 100 ({e(x["nivel"])}), que soma desconto, menor preço do período, economia em R$, '
                f'procura pelo jogo e confiança no preço. ' if x.get("nota") is not None else "")
             + (f'Preço postado no {e(x["fonte_preco"].removeprefix("achado da comunidade (").rstrip(")"))} {hora(x["verificado"], agora_)}; vendedor e validade não conferidos pelo robô.</p>'
-               if x.get("comunidade") else f'Preço lido na {e(x.get("fonte_preco", "Compara Jogos"))}, {hora(x["verificado"], agora_)}.'
+               if x.get("comunidade") else f'Preço lido {"no catálogo da loja" if x.get("fonte_preco") == "feed da loja" else "na " + e(x.get("fonte_preco", "Compara Jogos"))}, {hora(x["verificado"], agora_)}.'
                + (f' É o preço à vista (Pix); sem esse desconto, {brl(x["tabela"])}.' if x.get("tabela") else "") + "</p>"))
     dados = (f'data-tipo="{e(x["tipo"])}" data-desc="{x["desc"]:.4f}" data-eco="{eco:.2f}" data-bgg="{x["bgg"] or 0:.2f}" '
              f'data-nota="{x.get("nota", 0):.1f}" data-por="{x["por"]:.2f}" data-rec="{1 if x["recorde"] else 0}" data-busca="{e((nome(x) + " " + " ".join(o["loja"] for o in grupo) + " " + (x["editora"] or "")).lower())}"')
@@ -1204,7 +1204,8 @@ def robo():
   Ele leva gente para a sua loja: cada oferta do radar tem link direto para a página do produto.</p>
  </article>
  <section class="bloco"><h2>O que ele faz</h2><ul class="lista" style="display:grid;gap:10px;padding-left:20px;list-style:disc">
-  <li>Abre só a página de produtos que já estão no nosso radar, para conferir preço e estoque antes de publicar a oferta.</li>
+  <li>Lê as páginas de listagem de jogos da loja (as mesmas que o cliente vê) no máximo 2 vezes por dia, para achar promoções.</li>
+  <li>Abre a página de produtos que já estão no nosso radar, para conferir preço e estoque antes de publicar a oferta.</li>
   <li>Abre a página inicial e a de promoções no máximo 3 vezes por dia, para ver cupons que a loja anuncia.</li>
   <li>Na leitura completa, espera 6 segundos entre uma página e outra da mesma loja, não passa de {lojas.LIMITE_DIA} páginas por dia por loja e reaproveita por 12 horas o preço que já leu.</li>
   <li>Na leitura rápida, que confere ofertas novas, espera 2 segundos entre páginas da mesma loja e abre só as ofertas candidatas do momento.</li>

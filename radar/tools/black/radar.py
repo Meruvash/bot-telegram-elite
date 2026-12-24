@@ -121,6 +121,10 @@ def _juntar_oferta(nova, velha):
         for k in ("loja_agora", "api"):
             if e.get(k) and (not o.get(k) or e[k].get("hora", "") > o[k].get("hora", "")):
                 o[k] = e[k]
+    if nova.get("verificado") != velha.get("verificado"):
+        # leitura do Compara Jogos por cima da do catálogo da loja (ou o contrário): a oferta do catálogo continua
+        tem = {o.get("url") for o in base.get("ofertas", [])}
+        base["ofertas"] = base.get("ofertas", []) + [o for u, o in extra.items() if o.get("fonte") == "feed da loja" and u not in tem]
     return base
 
 
@@ -676,7 +680,7 @@ def calcular():
                     "ref": ref, "desc": desc, "menor": menor, "recorde": por <= menor_antes, "dias": dias,
                     "fonte_preco": api["fonte"] if api else ("página da loja" if la or o.get("indicada") else ("feed da loja" if o.get("fonte") == "feed da loja" else "Compara Jogos")),
                     "vendedor": api.get("vendedor") if api else None,
-                    "tabela": la.get("tabela") if la and not api else None,  # só quando "por" é o preço à vista lido na loja
+                    "tabela": None if api else (la or o).get("tabela"),  # só quando "por" é o preço à vista lido na loja
                     "verificado": (api or la or {}).get("hora") or o.get("atualizado") or of["verificado"], "editora_br": h.get("editora_br")}
             if preco_velho(base["verificado"]):
                 continue  # preço lido há mais de PRECO_MAX_HORAS: a promoção pode ter acabado
@@ -804,8 +808,8 @@ def main(robo=None, acao=None):
                 ofertas = ler(HOJE, {})
                 alvo = set(perto_do_corte(1200))
                 fonte("APIs (Keepa e Mercado Livre)", lambda: apis.enriquecer(ofertas, so=alvo))
-                fonte("feeds e catálogos das lojas", lambda: feeds.juntar(ler(HIST, {}), ofertas))
-                mesclar(HOJE, {s: ofertas[s] for s in ofertas if s in alvo or any(o.get("fonte") == "feed da loja" for o in ofertas[s]["ofertas"])})
+                mudou = fonte("feeds e catálogos das lojas", lambda: feeds.juntar(ler(HIST, {}), ofertas)) or set()
+                mesclar(HOJE, {s: ofertas[s] for s in ofertas if s in alvo or s in mudou})
             fonte("APIs e feeds", _apis_e_feeds)
 
         def _envios():  # feed de loja e promoção indicada pelo formulário do site (tools/black/envios.py)
