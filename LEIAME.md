@@ -171,7 +171,7 @@ O bot lê só as listas públicas do site (`/black/alertas.json` e `/alertas/con
 `educado` lê direto a listagem de jogos de 27 lojas (Tray, Nuvemshop, Loja Integrada, Bravo e Odisseia). As rotas foram descobertas com
 o reverse-api-engineer. A leitura segue as regras do robô: robots.txt, 6 segundos entre páginas, no máximo 35 das 60 páginas do dia por
 loja (as outras confirmam preço e estoque das candidatas) (loja grande continua no dia seguinte) e parada se a loja recusar. O produto casa com o jogo pelo link que o histórico já conhece e,
-se não houver, pelo nome igual. O desconto continua sendo contra a média do histórico. As três lojas que não cabem na cota do dia (Taverna Real, PlayEasy e Cangaia) têm
+se não houver, pelo nome igual. Os links ficam em `conteudo/black/links_lojas.json` (sem ele, o produto deixa de casar). O desconto continua sendo contra a média do histórico. As três lojas que não cabem na cota do dia (Taverna Real, PlayEasy e Cangaia) têm
 a página de promoções lida primeiro (`PROMO`). O robô `normal` volta à página de cada oferta de catálogo no ar a cada 3 horas, até 12 por
 loja em cada rodada, para o esgotado sair logo. Loja nova: uma linha em `LOJAS`. Loja que pediu
 para parar: uma linha em `lojas_pausadas.txt`. Testes: `radar/tools/black/test_catalogos.py`.

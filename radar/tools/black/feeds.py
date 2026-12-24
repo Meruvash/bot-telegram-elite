@@ -10,6 +10,7 @@ import html as htmllib
 import json
 import re
 import sys
+import tarfile
 import unicodedata
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -153,13 +154,37 @@ def outra_versao(titulo, h):
     return "expans" in t and "expans" not in n and h.get("tipo") in ("game", "base")
 
 
+LINKS = ROOT / "conteudo" / "black" / "links_lojas.json"  # {link sem www: [jogos]}: que jogo é cada página de produto
+SEMENTE = ROOT.parent / "railway"
+
+
+def links_conhecidos(ofertas):
+    """Registro permanente dos links que o Compara Jogos ligou a cada jogo. A oferta do catálogo toma o lugar da dele em
+    ofertas.json, e sem este registro o link se perdia: na rodada seguinte o produto não casava mais (24/12/2026: o radar caiu
+    de 88 para 70 jogos). Na primeira vez, recupera os links da cópia inicial dos dados (railway/semente-*.tgz)."""
+    def somar(fonte):
+        for s, of in fonte.items():
+            for o in of.get("ofertas", []):
+                if o.get("tipo") == "LINK" and o.get("url") and o.get("fonte") != "feed da loja" and s not in reg.setdefault(_sem_www(o["url"]), []):
+                    reg[_sem_www(o["url"])].append(s)
+    try:
+        reg = json.loads(LINKS.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        reg = {}
+        for arq in sorted(SEMENTE.glob("semente-*.tgz"))[-1:]:
+            with tarfile.open(arq) as t:
+                somar(json.load(t.extractfile("conteudo/black/ofertas.json")))
+    somar(ofertas)
+    LINKS.parent.mkdir(parents=True, exist_ok=True)
+    novo = LINKS.with_suffix(".tmp")
+    novo.write_text(json.dumps(reg, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
+    novo.replace(LINKS)
+    return reg
+
+
 def indices(hist, ofertas):
     """({link sem www: jogo}, {nome limpo: jogo}). Link ou nome que serve a dois jogos fica de fora: na dúvida, não casa."""
-    por_link, por_nome = {}, {}
-    for s, of in ofertas.items():
-        for o in of.get("ofertas", []):
-            if o.get("tipo") == "LINK" and o.get("url") and o.get("fonte") != "feed da loja" and s in hist:
-                por_link.setdefault(_sem_www(o["url"]), set()).add(s)
+    por_link, por_nome = {u: {s for s in js if s in hist} for u, js in links_conhecidos(ofertas).items()}, {}
     for s, h in hist.items():
         k = chave(h.get("nome"))
         if k and (len(k.split()) >= 2 or len(k) >= 6):

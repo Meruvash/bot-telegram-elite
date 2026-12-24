@@ -126,12 +126,11 @@ def _juntar_oferta(nova, velha):
     fonte_cat = nova if nova.get("catalogo", "") >= velha.get("catalogo", "") else velha
     if fonte_cat.get("catalogo"):
         do_cat = [o for o in fonte_cat.get("ofertas", []) if o.get("fonte") == "feed da loja"]
-        lidas = {o.get("url"): o for o in base.get("ofertas", []) + list(extra.values())}
         for o in do_cat:
-            e = lidas.get(o.get("url")) or {}
-            for k in ("loja_agora", "api"):
-                if e.get(k) and (not o.get(k) or e[k].get("hora", "") > o[k].get("hora", "")):
-                    o[k] = e[k]
+            for e in [x for lado in (nova, velha) for x in lado.get("ofertas", []) if x.get("url") == o.get("url")]:
+                for k in ("loja_agora", "api"):
+                    if e.get(k) and (not o.get(k) or e[k].get("hora", "") > o[k].get("hora", "")):
+                        o[k] = e[k]
         tem = {o.get("url") for o in do_cat}
         base["ofertas"] = [o for o in base.get("ofertas", []) if o.get("fonte") != "feed da loja" and o.get("url") not in tem] + do_cat
         base["catalogo"] = fonte_cat["catalogo"]
@@ -362,7 +361,7 @@ def registrar_precos():
     hoje = agora().date()
     for s, of in ler(HOJE, {}).items():
         pts = [p for d, p in (hist.get(s) or {}).get("pontos", {}).items() if d >= (hoje - dt.timedelta(days=JANELA)).isoformat()]
-        if len(pts) < 5:
+        if not pts:
             continue
         ref, dias, no_catalogo = aparada(pts), {}, set()
         for o in of.get("ofertas", []):
@@ -406,7 +405,7 @@ def conferir_lojas(margem=0.15):
     rapido = lojas.MODO != "educado"
     for s, of in hoje_d.items():
         pts = list(hist.get(s, {}).get("pontos", {}).values())
-        if len(pts) < 5:
+        if not pts:  # quem pode ir ao ar é conferido, mesmo com poucos dias de histórico (Rebirth esgotado, 24/12/2026)
             continue
         ref = aparada(pts)
         for o in of["ofertas"]:

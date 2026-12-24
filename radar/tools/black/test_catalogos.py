@@ -180,6 +180,15 @@ class HistoricoEConferencia(unittest.TestCase):
         self.assertEqual(visitas(120.0, 4), 1)
         self.assertFalse(radar.ler(radar.HOJE, {})["koi"]["ofertas"][0]["loja_agora"]["estoque"])
 
+    def test_jogo_com_pouco_historico_tambem_e_conferido(self):
+        self.dados({"fonte": "feed da loja", "por": 120.0})
+        h = radar.ler(radar.HIST, {})
+        h["koi"]["pontos"] = dict(list(h["koi"]["pontos"].items())[:2])
+        radar.gravar(radar.HIST, h)
+        with mock.patch.object(c.lojas, "MODO", "normal"), mock.patch.object(c.lojas, "conferir", return_value=None) as m:
+            radar.conferir_lojas()
+        self.assertEqual(m.call_count, 1)
+
     def test_leitura_reaproveitada_guarda_a_hora_real(self):
         h = self.quando(5)
         with mock.patch.dict(c.lojas._estado["precos"], {"u": {"preco": 9.0, "estoque": True, "cj": 9.0, "hora": h}}), \
@@ -196,8 +205,29 @@ class HistoricoEConferencia(unittest.TestCase):
 
 
 class Juntar(unittest.TestCase):
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.links = Path(t.name) / "links.json"
+
+    def test_link_continua_casando_nas_rodadas_seguintes(self):
+        of = {"koi": {"verificado": "x", "ofertas": [{"loja": "Omni", "tipo": "LINK", "por": 99, "url": "https://omniverse.com.br/koi/"}]}}
+        for _ in range(3):
+            self.juntar([self.item("Título diferente", "koi")], of, {"koi": {"nome": "Koi"}})
+            self.assertEqual([o["fonte"] for o in of["koi"]["ofertas"]], ["feed da loja"])
+
+    def test_links_perdidos_voltam_da_semente(self):
+        with tempfile.TemporaryDirectory() as d:
+            arq = Path(d) / "o.json"
+            arq.write_text(json.dumps({"koi": {"ofertas": [{"tipo": "LINK", "url": "https://www.l.com/koi?a=1"}]}}))
+            with feeds.tarfile.open(Path(d) / "semente-1.tgz", "w:gz") as t:
+                t.add(arq, "conteudo/black/ofertas.json")
+            with mock.patch.object(feeds, "LINKS", self.links), mock.patch.object(feeds, "SEMENTE", Path(d)):
+                self.assertEqual(feeds.indices({"koi": {"nome": "Koi"}}, {})[0], {"l.com/koi": "koi"})
+
     def juntar(self, itens, ofertas, hist):
         with mock.patch.object(c, "ler_todas", lambda: {"www.omniverse.com.br": itens}), mock.patch.object(feeds, "CADASTRO", Path("/nao/existe")), \
+                mock.patch.object(feeds, "LINKS", self.links), mock.patch.object(feeds, "SEMENTE", Path("/nao/existe")), \
                 mock.patch.object(feeds, "_catalogo_publico", lambda d: []):
             return feeds.juntar(hist, ofertas)
 
