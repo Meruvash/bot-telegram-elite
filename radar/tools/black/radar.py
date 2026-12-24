@@ -676,6 +676,7 @@ def calcular():
                     "ref": ref, "desc": desc, "menor": menor, "recorde": por <= menor_antes, "dias": dias,
                     "fonte_preco": api["fonte"] if api else ("página da loja" if la or o.get("indicada") else ("feed da loja" if o.get("fonte") == "feed da loja" else "Compara Jogos")),
                     "vendedor": api.get("vendedor") if api else None,
+                    "tabela": la.get("tabela") if la and not api else None,  # só quando "por" é o preço à vista lido na loja
                     "verificado": (api or la or {}).get("hora") or o.get("atualizado") or of["verificado"], "editora_br": h.get("editora_br")}
             if preco_velho(base["verificado"]):
                 continue  # preço lido há mais de PRECO_MAX_HORAS: a promoção pode ter acabado

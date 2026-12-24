@@ -307,7 +307,7 @@ JS_FEED = r"""<style>
       '<a class="fd-img" href="'+esc(o.u)+'" target="_blank" rel="noopener nofollow sponsored">'+
       (o.i?'<img src="'+esc(o.i)+'" alt="" loading="lazy" decoding="async" width="240" height="240">':'')+
       '<span class="fd-pct">−'+Math.round(o.d*100)+'%</span></a><div>'+tags+
-      '<p class="fd-n">'+esc(o.n)+'</p><p class="fd-p">'+brl(o.p)+'<s>'+(o.k==='loja'?'de ':'média ')+brl(o.r)+'</s></p>'+
+      '<p class="fd-n">'+esc(o.n)+'</p><p class="fd-p">'+brl(o.p)+(o.av?' à vista':'')+'<s>'+(o.k==='loja'?'de ':'média ')+brl(o.r)+'</s></p>'+
       '<p class="fd-m">'+esc(o.l)+' · '+(o.k==='loja'?'preço "de" informado pela loja, não conferido no histórico':brl(o.r-o.p)+' abaixo da média')+(o.m?' · +'+o.m+' loja'+(o.m>1?'s':''):'')+'</p>'+
       '<a class="fd-btn" href="'+esc(o.u)+'" target="_blank" rel="noopener nofollow sponsored">Ver na '+esc(o.l)+' ↗</a></div>';
     li.querySelector('.fd-fav').addEventListener('click',function(){
@@ -516,14 +516,15 @@ def cartao(grupo, pre, cps, agora_, destaque=False, pos=None, novo=None, selo=No
     cods = codigos(x["url"], cps)
     loja = e(x["loja"])
     rel = 'target="_blank" rel="noopener nofollow sponsored"'
-    outras = "".join(f'<li><span>{e(o["loja"])}: <b>{brl(o["por"])}</b> ({pct(o["desc"])} abaixo da média)</span>'
+    outras = "".join(f'<li><span>{e(o["loja"])}: <b>{brl(o["por"])}</b>{" à vista" if o.get("tabela") else ""} ({pct(o["desc"])} abaixo da média)</span>'
                      f'<a href="{e(o["url"])}" {rel}>Ver</a></li>' for o in grupo[1:])
     calc = (f'<p class="calc">Média do período: {brl(x["ref"])} ({x["dias"]} dias de histórico{", base curta" if x["dias"] < radar.JANELA else ""}). '
             f'Menor preço do período: {brl(x["menor"])}. '
             + (f'Nota da oferta: {x["nota"]:.0f} de 100 ({e(x["nivel"])}), que soma desconto, menor preço do período, economia em R$, '
                f'procura pelo jogo e confiança no preço. ' if x.get("nota") is not None else "")
             + (f'Preço postado no {e(x["fonte_preco"].removeprefix("achado da comunidade (").rstrip(")"))} {hora(x["verificado"], agora_)}; vendedor e validade não conferidos pelo robô.</p>'
-               if x.get("comunidade") else f'Preço lido na {e(x.get("fonte_preco", "Compara Jogos"))}, {hora(x["verificado"], agora_)}.</p>'))
+               if x.get("comunidade") else f'Preço lido na {e(x.get("fonte_preco", "Compara Jogos"))}, {hora(x["verificado"], agora_)}.'
+               + (f' É o preço à vista (Pix); sem esse desconto, {brl(x["tabela"])}.' if x.get("tabela") else "") + "</p>"))
     dados = (f'data-tipo="{e(x["tipo"])}" data-desc="{x["desc"]:.4f}" data-eco="{eco:.2f}" data-bgg="{x["bgg"] or 0:.2f}" '
              f'data-nota="{x.get("nota", 0):.1f}" data-por="{x["por"]:.2f}" data-rec="{1 if x["recorde"] else 0}" data-busca="{e((nome(x) + " " + " ".join(o["loja"] for o in grupo) + " " + (x["editora"] or "")).lower())}"')
     return f"""<li class="of" {dados}>
@@ -532,7 +533,7 @@ def cartao(grupo, pre, cps, agora_, destaque=False, pos=None, novo=None, selo=No
   {'<span class="of-rec">Menor preço do período</span>' if x["recorde"] else ""}{f'<span class="of-com">Achado da comunidade · vendedor não conferido</span>' if x.get("comunidade") else ""}
   <h3 class="of-n">{e(nome(x))}</h3>
   <p class="of-m">{e(x["editora"] or "Editora não informada")} · {"Expansão · " if x["tipo"] == "expansion" else ""}{nota_txt(x)}</p>
-  <p class="of-p"><b class="of-por">{brl(x["por"])}</b><span class="of-ref">média <s>{brl(x["ref"])}</s></span></p>
+  <p class="of-p"><b class="of-por">{brl(x["por"])}</b><span class="of-ref">{"à vista · " if x.get("tabela") else ""}média <s>{brl(x["ref"])}</s></span></p>
   <div class="of-bar" role="img" aria-label="Preço de hoje é {pct(1 - x["desc"])} da média"><span style="width:{max(4, min(100, (1 - x["desc"]) * 100)):.0f}%"></span></div>
   <p class="of-eco">{brl(eco)} abaixo da média ({pct(x["desc"])})</p>
   <p class="of-loja">na <b>{loja}</b>{f" (vendido por {e(x['vendedor'])})" if x.get("vendedor") else ""} · {"postado" if x.get("comunidade") else "preço visto"} {hora(x["verificado"], agora_)}{"".join(f' <span class="of-cp">cupom {e(c)}</span>' for c in cods)}</p>
@@ -713,7 +714,7 @@ def build(radar_itens, armadilhas, quase=(), outras=()):
         x = todos_g[sl][0]
         feed.append({"s": sl, "n": nome(x), "i": capa(x, "/", 640) or capa(x, "/", 240) or None, "l": x["loja"], "p": round(x["por"], 2),
                      "r": round(x["ref"], 2), "d": round(x["desc"], 4), "u": x["url"], "e": exata(entrou[sl]) or None,
-                     "rec": bool(x.get("recorde")), "c": bool(x.get("comunidade")), "b": x.get("bgg"),
+                     "rec": bool(x.get("recorde")), "c": bool(x.get("comunidade")), "av": bool(x.get("tabela")), "b": x.get("bgg"),
                      "v": x.get("verificado"), "nv": x.get("nivel"), "m": len(todos_g[sl]) - 1})
     # Mais novidade no feed (pedido do dono em 28/11/2026): "Quase lá" (15% a 19%), promoções das grandes lojas de
     # varejo (desconto anunciado pela loja, tools/black/varejo.py) e as notícias e resenhas mais recentes do site
@@ -724,7 +725,7 @@ def build(radar_itens, armadilhas, quase=(), outras=()):
             continue
         quase_feed.append({"s": sl, "n": nome(x), "i": capa(x, "/", 240) or None, "l": x["loja"], "p": round(x["por"], 2),
                            "r": round(x["ref"], 2), "d": round(x["desc"], 4), "u": x["url"], "e": None, "rec": bool(x.get("recorde")),
-                           "c": bool(x.get("comunidade")), "m": len(g) - 1, "k": "quase"})
+                           "c": bool(x.get("comunidade")), "av": bool(x.get("tabela")), "m": len(g) - 1, "k": "quase"})
     varejo_feed = []
     try:
         import varejo
@@ -1116,7 +1117,8 @@ def build(radar_itens, armadilhas, quase=(), outras=()):
    estão ligadas. Promoções dessas e de outras grandes lojas postadas no Promobit aparecem numa seção à parte, com o vendedor
    ainda não conferido. Shopee e vendedores avulsos ficam de fora.</p>
    <p><b>Preço conferido na loja.</b> Antes de publicar, o robô abre a página do produto na própria loja e lê o preço e o
-   estoque. Esse é o preço de tabela da página: no Pix costuma sair um pouco mais barato. Lojas que
+   estoque. Quando a página mostra o preço à vista (Pix), é ele que vale, com o aviso "à vista" na oferta; no cartão
+   sai mais caro. Onde a página não mostra, fica o preço de tabela. Lojas que
    bloqueiam robôs ficam com o preço informado ao Compara Jogos.</p>
    <p><b>Confira antes de pagar.</b> Frete não é verificado pelo robô, e cupom só é testado onde a loja permite. Preço muda rápido: cada oferta mostra a hora
    em que o preço foi lido.</p>

@@ -200,8 +200,66 @@ def _ler_pagina(html, url):
     return None, None
 
 
+AVISTA_MIN = 0.80  # desconto à vista acima de 20% é tratado como erro de leitura (provável preço de outro produto)
+_RS = r"R\$(?:\s|&nbsp;)*([\d.]*\d,\d{2})"
+
+
+def _candidatos_avista(html, tabela):
+    """Preços à vista (Pix) que a página liga ao produto principal, um formato por plataforma. Onde a página traz o preço
+    de tabela ao lado, ele tem que ser o mesmo que foi lido: assim o Pix de um produto relacionado não entra."""
+    igual = lambda v: v is not None and abs(v - tabela) < 0.01  # noqa: E731
+    # Tray: bloco de preço do produto, com o comentário <!-- 1|60.4407|{lower_price_id}|10547 --> (1 parcela = à vista)
+    m = re.search(r"id=[\"']preco_atual[\"'][^>]*value=[\"']([\d.]+)[\"'](.*?)id=[\"']detalhes_formas[\"']", html, re.S)
+    if m and igual(_numero(m.group(1))):
+        v = re.search(r"id=[\"']info_preco[\"'].*?<!--\s*1\|(\d+(?:\.\d+)?)\|", m.group(2), re.S)
+        if v:
+            yield float(v.group(1))
+    # Nuvemshop: variações do produto em LS.variants
+    m = re.search(r"LS\.variants\s*=\s*(\[.*?\]);\s*(?:LS\.|</script>)", html, re.S)
+    if m:
+        try:
+            for v in json.loads(m.group(1)):
+                if igual(_numero(v.get("price_number"))):
+                    yield _numero(v.get("price_with_payment_discount_short"))
+        except (ValueError, AttributeError):
+            pass
+    # Meca dos Jogos: <b>R$ 42,20</b> <br /> <b>(R$ 37,98 Pix/Boleto com desconto)</b>
+    for m in re.finditer(r'data-element="sale-price">\s*<b>\s*' + _RS + r"\s*</b>\s*(?:<br\s*/?>)?\s*<b>\(" + _RS + r"\s*Pix", html, re.I):
+        if igual(_numero(m.group(1))):
+            yield _numero(m.group(2))
+    # Paladins: "ou <strong class='fpg_boleto'> R$ 120,81</strong> à vista no depósito ou pix", no formulário do produto
+    m = re.search(r"class='fpg_boleto'>\s*" + _RS + r"\s*</strong>[^<]*pix\s*</p>\s*</div>\s*<input[^>]*id=\"tem_variacao_preco\"", html, re.I)
+    if m:
+        yield _numero(m.group(1))
+    # Bravo e Odisseia: preço grande do produto e, logo depois, o valor à vista ou "7% OFF no PIX"
+    for m in re.finditer(r'class="product-big-price">\s*' + _RS + r'\s*</span>\s*</p>\s*<p class="product-price-off">(.*?)</p>', html, re.S | re.I):
+        if not igual(_numero(m.group(1))) or not re.search(r"\bpix\b", m.group(2), re.I):
+            continue
+        valor = re.search(r'class="desconto_avista">\s*' + _RS, m.group(2))
+        parte = re.search(r'class="desconto_parcela">\s*(\d{1,2}(?:,\d+)?)\s*%', m.group(2))
+        if valor:
+            yield _numero(valor.group(1))
+        elif parte:
+            yield tabela * (1 - float(parte.group(1).replace(",", ".")) / 100)
+
+
+def preco_avista(html, tabela):
+    """Preço à vista (Pix) do produto da página, ou None quando a página não mostra ou o valor não é confiável.
+
+    O histórico do Compara Jogos usa o preço à vista que a loja informa. Comparar com ele o preço de tabela encolhia o
+    desconto e tirava oferta boa do radar (erro achado em 24/12/2026: 66% das conferências vinham 7% a 11% acima)."""
+    if not tabela:
+        return None
+    for v in _candidatos_avista(html, tabela):
+        if v and tabela * AVISTA_MIN - 0.01 <= v < tabela - 0.004:
+            return round(v, 2)
+    return None
+
+
 def conferir(url, esperado=None):
     """Preço e estoque na página da loja. Devolve dict ou None quando não pôde ou não conseguiu ler.
+
+    "preco" é o preço à vista (Pix) quando a página o mostra; nesse caso "tabela" traz o preço sem o desconto do Pix.
 
     `esperado` é o preço informado ao Compara Jogos: leitura muito distante dele (menos da metade ou mais de 60%
     acima) é tratada como erro de leitura, não como preço. Se a mesma página foi lida há menos de 12 horas e o preço
@@ -211,15 +269,20 @@ def conferir(url, esperado=None):
     antes = _estado["precos"].get(url)
     agora = dt.datetime.now(dt.timezone.utc)
     if MODO == "educado" and antes and antes.get("cj") == esperado and antes.get("hora", "") >= (agora - REUSO).isoformat():
-        return {"preco": antes["preco"], "estoque": antes["estoque"], "reaproveitado": True}
+        return {"preco": antes["preco"], "estoque": antes["estoque"], "reaproveitado": True,
+                **({"tabela": antes["tabela"]} if antes.get("tabela") else {})}
     h = pagina(url)
     if h is None:
         return None
     preco, estoque = _ler_pagina(h, url)
     if preco is None or (esperado and not (esperado * 0.5 <= preco <= esperado * 1.6)):
         return None
-    _estado["precos"][url] = {"preco": preco, "estoque": estoque, "cj": esperado, "hora": agora.isoformat(timespec="minutes")}
-    return {"preco": preco, "estoque": estoque}
+    lido = {"preco": preco, "estoque": estoque}
+    avista = preco_avista(h, preco)
+    if avista:
+        lido.update({"preco": avista, "tabela": preco})
+    _estado["precos"][url] = {**lido, "cj": esperado, "hora": agora.isoformat(timespec="minutes")}
+    return lido
 
 
 def permitido(url):

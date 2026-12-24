@@ -228,10 +228,11 @@ def conferir_dicas(ativas, hist, suspeito=0.45, aparada=None):
                         a["estado"] = "fora"
                 continue  # loja em pausa, cota do dia ou erro: fica com a leitura anterior, se houver
             preco, estoque = lojas._ler_pagina(html, a["url"])
+            avista = lojas.preco_avista(html, preco)  # à vista (Pix), a mesma base do histórico
             if not a.get("jogo"):
                 nomes = nomes if nomes is not None else _nomes(hist)
                 a["jogo"] = casar(_titulo(html), nomes)
-            a.update({"lido": agora.isoformat(timespec="minutes"), "preco": preco, "estoque": estoque})
+            a.update({"lido": agora.isoformat(timespec="minutes"), "preco": avista or preco, "estoque": estoque, "tabela": preco if avista else None})
             if not a["jogo"] or not preco:
                 a["estado"] = "fora"  # jogo fora da base ou página sem preço legível: não vai ao ar
                 continue
@@ -243,9 +244,10 @@ def conferir_dicas(ativas, hist, suspeito=0.45, aparada=None):
         if not ref * suspeito <= preco <= ref * 1.6:
             continue  # longe demais da referência: provável outro produto
         saida.setdefault(s, []).append({
-            "loja": a["loja"], "loja_id": urlparse(a["url"]).netloc, "tipo": "LINK", "vendedor": None, "de": preco, "por": preco,
+            "loja": a["loja"], "loja_id": urlparse(a["url"]).netloc, "tipo": "LINK", "vendedor": None, "de": a.get("tabela") or preco, "por": preco,
             "url": a["url"], "atualizado": a["lido"], "fonte": "página da loja", "indicada": True,
-            "loja_agora": {"preco": preco, "estoque": a.get("estoque"), "hora": a["lido"]}})
+            "loja_agora": {"preco": preco, "estoque": a.get("estoque"), "hora": a["lido"],
+                           **({"tabela": a["tabela"]} if a.get("tabela") else {})}})
     return saida
 
 

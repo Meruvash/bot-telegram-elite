@@ -91,6 +91,10 @@ Promoção indicada só vale de loja que o radar já acompanha: o robô abre a p
 (vale 72 horas, relida no máximo a cada 3 horas). Feed de loja conhecida entra sozinho em `feeds.json`; loja desconhecida ou em
 pausa por bloqueio fica como "aguardando" em `conteudo/black/envios.json` (só no servidor, com o contato) para o dono confirmar.
 
+**Preço à vista** (24/12/2026, `lojas.preco_avista`): o histórico do Compara Jogos usa o preço à vista (Pix) da loja, então o robô
+também lê o à vista quando a página mostra (Tray, Nuvemshop, Bravo, Odisseia, Meca e Paladins). A oferta sai com o aviso "à vista" e
+o preço de tabela fica na explicação do desconto. Sem à vista confiável na página, vale a tabela. Testes: `radar/tools/black/test_avista.py`.
+
 **Cuidado com deploy:** cada envio ao repositório faz o Railway reiniciar o serviço, o que interrompe o robô que
 estiver rodando (o educado leva até 4 h). Os dados não se perdem (há cópia antes de cada rodada), mas a leitura
 daquela rodada sim. Prefira enviar mudanças longe dos minutos :05 e :35.

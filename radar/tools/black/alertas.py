@@ -177,7 +177,7 @@ def avisar(radar_itens):
     individuais = [x for x in novos if x.get("nivel", "Imperdível") == "Imperdível" and fresco(x)][:min(vagas, MAX_POR_LEITURA)]
     for x in individuais:
         nome = x["nome"].replace("–", "-").replace("—", "-")
-        texto = (f"{brl(x['por'])} na {x['loja']}, {x['desc'] * 100:.0f}% abaixo da média real de {brl(x['ref'])}."
+        texto = (f"{brl(x['por'])}{' à vista' if x.get('tabela') else ''} na {x['loja']}, {x['desc'] * 100:.0f}% abaixo da média real de {brl(x['ref'])}."
                  + (" Menor preço do período." if x.get("recorde") else "")
                  + (" Achado da comunidade, vendedor não conferido." if x.get("comunidade") else "")
                  + (" Em Outras promoções (nota BGG abaixo de 7)." if x.get("principal") is False else ""))
