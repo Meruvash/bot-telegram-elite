@@ -121,10 +121,20 @@ def _juntar_oferta(nova, velha):
         for k in ("loja_agora", "api"):
             if e.get(k) and (not o.get(k) or e[k].get("hora", "") > o[k].get("hora", "")):
                 o[k] = e[k]
-    if nova.get("verificado") != velha.get("verificado"):
-        # leitura do Compara Jogos por cima da do catálogo da loja (ou o contrário): a oferta do catálogo continua
-        tem = {o.get("url") for o in base.get("ofertas", [])}
-        base["ofertas"] = base.get("ofertas", []) + [o for u, o in extra.items() if o.get("fonte") == "feed da loja" and u not in tem]
+    # ofertas do catálogo das lojas têm hora própria ("catalogo"): fica o catálogo mais novo, venha de que lado vier. Sem isso, um
+    # robô que leu o arquivo antes do catálogo e gravou depois apagava as promoções novas (24/12/2026: 17 sumiram assim).
+    fonte_cat = nova if nova.get("catalogo", "") >= velha.get("catalogo", "") else velha
+    if fonte_cat.get("catalogo"):
+        do_cat = [o for o in fonte_cat.get("ofertas", []) if o.get("fonte") == "feed da loja"]
+        lidas = {o.get("url"): o for o in base.get("ofertas", []) + list(extra.values())}
+        for o in do_cat:
+            e = lidas.get(o.get("url")) or {}
+            for k in ("loja_agora", "api"):
+                if e.get(k) and (not o.get(k) or e[k].get("hora", "") > o[k].get("hora", "")):
+                    o[k] = e[k]
+        tem = {o.get("url") for o in do_cat}
+        base["ofertas"] = [o for o in base.get("ofertas", []) if o.get("fonte") != "feed da loja" and o.get("url") not in tem] + do_cat
+        base["catalogo"] = fonte_cat["catalogo"]
     return base
 
 

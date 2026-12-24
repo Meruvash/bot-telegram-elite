@@ -216,6 +216,9 @@ def juntar(hist, ofertas):
         entrar(nome_da_loja.get(d.removeprefix("www."), catalogos_lojas.LOJAS[d][0]), itens)
     for d, nome in sorted(doms.items()):
         entrar(nome, _catalogo_publico(d))
+    fim = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+    for s in mudou:
+        ofertas[s]["catalogo"] = fim  # radar._juntar_oferta usa para não deixar um robô atrasado apagar o catálogo novo
     print(f"ok feeds e catálogos: {len(cad)} feeds cadastrados, {len(catalogos_lojas.LOJAS)} catálogos de loja, "
           f"{len(doms)} lojas testadas, {total} ofertas casadas com jogos acompanhados")
     return mudou

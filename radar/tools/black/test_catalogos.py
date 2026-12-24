@@ -143,10 +143,18 @@ class Juntar(unittest.TestCase):
         self.assertFalse(feeds.outra_versao("Jogo Quantik 2ª Edição", q))
         self.assertFalse(feeds.outra_versao("Civil War - Expansão Marvel United", {"nome": "Marvel United: Civil War", "tipo": "expansion"}))
 
-    def test_leitura_nova_do_compara_jogos_nao_apaga_o_catalogo(self):
-        f = {"url": "u1", "fonte": "feed da loja"}
-        r = radar._juntar_oferta({"verificado": "2", "ofertas": [{"url": "u2"}]}, {"verificado": "1", "ofertas": [f, {"url": "u3"}]})
-        self.assertEqual([o["url"] for o in r["ofertas"]], ["u2", "u1"])
+    def junta(self, nova, velha):
+        return sorted(o["url"] for o in radar._juntar_oferta(nova, velha)["ofertas"])
+
+    def test_robo_atrasado_nao_apaga_o_catalogo(self):
+        cat = lambda u: {"url": u, "fonte": "feed da loja"}  # noqa: E731
+        disco = {"verificado": "1", "catalogo": "5", "ofertas": [cat("novo"), {"url": "cj"}]}
+        for atrasado in ({"verificado": "1", "ofertas": [{"url": "cj"}]}, {"verificado": "1", "catalogo": "3", "ofertas": [cat("velho"), {"url": "cj"}]}):
+            self.assertEqual(self.junta(atrasado, json.loads(json.dumps(disco))), ["cj", "novo"])
+        # leitura nova do Compara Jogos: troca as dele e mantém o catálogo
+        self.assertEqual(self.junta({"verificado": "2", "ofertas": [{"url": "cj2"}]}, json.loads(json.dumps(disco))), ["cj2", "novo"])
+        # catálogo mais novo sem o produto: ele esgotou e sai
+        self.assertEqual(self.junta({"verificado": "1", "catalogo": "6", "ofertas": [{"url": "cj"}]}, disco), ["cj"])
 
     def test_preco_mais_novo_vence_a_conferencia_antiga(self):
         t = radar.agora()
